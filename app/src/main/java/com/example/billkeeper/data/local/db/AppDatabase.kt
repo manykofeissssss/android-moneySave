@@ -8,6 +8,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.billkeeper.data.local.dao.BillDao
 import com.example.billkeeper.data.local.dao.CurrentFundsDao
 import com.example.billkeeper.data.local.dao.IncomeDao
+import com.example.billkeeper.data.local.dao.LedgerQueryDao
 import com.example.billkeeper.data.local.dao.MonthlyBudgetDao
 import com.example.billkeeper.data.local.dao.RecurringEntryDao
 import com.example.billkeeper.data.local.entity.BillItem
@@ -32,6 +33,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun billDao(): BillDao
     abstract fun currentFundsDao(): CurrentFundsDao
     abstract fun incomeDao(): IncomeDao
+    abstract fun ledgerQueryDao(): LedgerQueryDao
     abstract fun monthlyBudgetDao(): MonthlyBudgetDao
     abstract fun recurringEntryDao(): RecurringEntryDao
 

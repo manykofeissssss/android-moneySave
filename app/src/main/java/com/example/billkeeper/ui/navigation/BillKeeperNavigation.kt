@@ -3,6 +3,9 @@ package com.example.billkeeper.ui.navigation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,12 +30,15 @@ import com.example.billkeeper.background.BackgroundPreferences
 import com.example.billkeeper.ui.background.BackgroundSettingsScreen
 import com.example.billkeeper.ui.screen.DailyLedgerScreen
 import com.example.billkeeper.ui.screen.HomeScreen
+import com.example.billkeeper.ui.screen.LedgerSearchScreen
+import com.example.billkeeper.ui.screen.LedgerTrendScreen
 import com.example.billkeeper.ui.screen.CurrentFundsScreen
 import com.example.billkeeper.ui.screen.CategoryExpensesScreen
 import com.example.billkeeper.ui.screen.MoreFeaturesScreen
 import com.example.billkeeper.ui.screen.RecurringEntryScreen
 import com.example.billkeeper.ui.screen.ReminderSettingsScreen
 import com.example.billkeeper.viewmodel.DailyLedgerViewModel
+import com.example.billkeeper.viewmodel.LedgerInsightsViewModel
 import com.example.billkeeper.viewmodel.LedgerViewModel
 import com.example.billkeeper.viewmodel.RecurringEntryViewModel
 import kotlinx.coroutines.launch
@@ -42,6 +48,7 @@ fun BillKeeperNavigation(
     ledgerViewModel: LedgerViewModel,
     recurringEntryViewModel: RecurringEntryViewModel,
     dailyLedgerViewModel: DailyLedgerViewModel,
+    insightsViewModel: LedgerInsightsViewModel,
     appearanceSettings: AppearanceSettings,
     appearancePreferences: AppearancePreferences,
     backgroundPreferences: BackgroundPreferences,
@@ -81,12 +88,32 @@ fun BillKeeperNavigation(
                     snackbarHostState = snackbarHostState
                 ) {
                     MoreFeaturesScreen(
+                        onOpenLedgerSearch = { backStack.add(LedgerSearchDestination) },
+                        onOpenLedgerTrend = { backStack.add(LedgerTrendDestination) },
                         onOpenDailyLedger = { backStack.add(DailyLedgerDestination) },
                         onOpenRecurringEntries = { backStack.add(RecurringEntriesDestination) },
                         onOpenReminderSettings = { backStack.add(ReminderSettingsDestination) },
                         onOpenAppearanceSettings = { backStack.add(AppearanceSettingsDestination) },
                         onOpenCurrentFunds = { backStack.add(CurrentFundsDestination) }
                     )
+                }
+            }
+            entry<LedgerSearchDestination> {
+                FeaturePageScaffold(
+                    title = "账单搜索",
+                    onBack = navigateBack,
+                    snackbarHostState = snackbarHostState
+                ) {
+                    LedgerSearchScreen(insightsViewModel)
+                }
+            }
+            entry<LedgerTrendDestination> {
+                FeaturePageScaffold(
+                    title = "收支趋势",
+                    onBack = navigateBack,
+                    snackbarHostState = snackbarHostState
+                ) {
+                    LedgerTrendScreen(insightsViewModel)
                 }
             }
             entry<DailyLedgerDestination> {
@@ -172,25 +199,25 @@ private fun FeaturePageScaffold(
     content: @Composable () -> Unit
 ) {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
-                title = { Text(title) },
+                title = { Text(title, style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = backContentDescription)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.primary
                 )
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             content()
         }
     }

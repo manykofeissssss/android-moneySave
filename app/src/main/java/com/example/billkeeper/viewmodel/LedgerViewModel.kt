@@ -8,6 +8,7 @@ import com.example.billkeeper.data.local.entity.CurrentFunds
 import com.example.billkeeper.data.local.entity.IncomeItem
 import com.example.billkeeper.data.model.CategorySummary
 import com.example.billkeeper.data.repository.LedgerRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -309,6 +310,24 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
                     )
                 )
             }
+        }
+    }
+
+    fun carryOverBudgets() {
+        val target = YearMonth.of(_selectedYear.value, _selectedMonth.value + 1)
+        viewModelScope.launch {
+            val message = try {
+                when (val added = repo.carryOverBudgets(target)) {
+                    null -> "上月未设置分类预算"
+                    0 -> "本月已设置上月的全部预算分类，金额保持不变"
+                    else -> "已沿用上月的 $added 项预算"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "沿用预算失败：${e.localizedMessage ?: "未知错误"}"
+            }
+            _snackbarEvents.emit(LedgerSnackbarEvent(message))
         }
     }
 

@@ -15,6 +15,12 @@ data object MoreFeaturesDestination : AppDestination
 data object DailyLedgerDestination : AppDestination
 
 @Serializable
+data object LedgerSearchDestination : AppDestination
+
+@Serializable
+data object LedgerTrendDestination : AppDestination
+
+@Serializable
 data object RecurringEntriesDestination : AppDestination
 
 @Serializable

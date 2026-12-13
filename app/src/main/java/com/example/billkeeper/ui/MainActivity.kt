@@ -2,6 +2,7 @@ package com.example.billkeeper.ui
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -12,6 +13,7 @@ import com.example.billkeeper.background.AppearancePreferences
 import com.example.billkeeper.background.BackgroundStyle
 import com.example.billkeeper.ui.theme.BillKeeperTheme
 import com.example.billkeeper.viewmodel.LedgerViewModel
+import com.example.billkeeper.viewmodel.LedgerInsightsViewModel
 import com.example.billkeeper.viewmodel.LedgerViewModelFactory
 import com.example.billkeeper.viewmodel.DailyLedgerViewModel
 import com.example.billkeeper.viewmodel.DailyLedgerViewModelFactory
@@ -34,10 +36,14 @@ class MainActivity : ComponentActivity() {
     private val dailyLedgerVm: DailyLedgerViewModel by viewModels {
         DailyLedgerViewModelFactory((application as BillKeeperApplication).repository)
     }
+    private val insightsVm: LedgerInsightsViewModel by viewModels {
+        LedgerInsightsViewModel.factory((application as BillKeeperApplication).repository)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         setContent {
             var showSplash by rememberSaveable { mutableStateOf(true) }
@@ -60,6 +66,7 @@ class MainActivity : ComponentActivity() {
                         vm = vm,
                         recurringVm = recurringVm,
                         dailyLedgerVm = dailyLedgerVm,
+                        insightsVm = insightsVm,
                         appearanceSettings = appearanceSettings,
                         appearancePreferences = appearancePreferences,
                         darkTheme = darkTheme

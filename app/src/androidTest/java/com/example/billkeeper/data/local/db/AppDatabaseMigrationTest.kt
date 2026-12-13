@@ -132,7 +132,7 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun currentFunds_resetAfterIncomeAndExpenseChanges_preservesTheCurrentBalance() = runBlocking {
+    fun currentFunds_resetAfterIncomeAndExpenseChanges_preservesTheCurrentBalance() = runBlocking<Unit> {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val repository = LedgerRepository(database)
         val store = ViewModelStore()

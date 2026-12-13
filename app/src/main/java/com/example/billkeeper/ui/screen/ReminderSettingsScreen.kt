@@ -1,24 +1,31 @@
 package com.example.billkeeper.ui.screen
 
 import android.Manifest
-import android.app.TimePickerDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -32,8 +39,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -46,6 +56,8 @@ import com.example.billkeeper.notification.ReminderTime
 import com.example.billkeeper.notification.ReminderType
 import com.example.billkeeper.notification.canPostNotifications
 import com.example.billkeeper.notification.hasNotificationPermission
+import com.example.billkeeper.ui.shared.LedgerTimePickerDialog
+import com.example.billkeeper.ui.theme.LedgerPanel
 import java.util.Locale
 
 @Composable
@@ -79,7 +91,7 @@ fun ReminderSettingsScreen() {
             if (event == Lifecycle.Event.ON_RESUME) {
                 permissionGranted = canPostNotifications(context)
                 exactAlarmGranted = scheduler.canScheduleExactAlarms()
-                if (exactAlarmGranted) scheduler.syncSchedules()
+                scheduler.syncSchedules()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -100,10 +112,17 @@ fun ReminderSettingsScreen() {
         context.startActivity(settingsIntent)
     }
 
-    fun chooseTime(type: ReminderType, current: ReminderTime) {
-        TimePickerDialog(
-            context,
-            { _, hour, minute ->
+    var editingTime by remember { mutableStateOf<ReminderType?>(null) }
+    editingTime?.let { type ->
+        val current = when (type) {
+            ReminderType.MIDDAY -> middayTime
+            ReminderType.EVENING -> eveningTime
+        }
+        LedgerTimePickerDialog(
+            hour = current.hour,
+            minute = current.minute,
+            onDismiss = { editingTime = null },
+            onConfirm = { hour, minute ->
                 val updated = ReminderTime(hour, minute)
                 preferences.setTime(type, hour, minute)
                 when (type) {
@@ -112,11 +131,9 @@ fun ReminderSettingsScreen() {
                 }
                 if (preferences.isEnabled(type)) scheduler.schedule(type)
                 statusMessage = "${type.displayName}已改为 ${formatReminderTime(updated)}"
-            },
-            current.hour,
-            current.minute,
-            true
-        ).show()
+                editingTime = null
+            }
+        )
     }
 
     Column(
@@ -124,115 +141,136 @@ fun ReminderSettingsScreen() {
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-                ReminderToggleRow(
-                    title = "提醒一",
-                    time = middayTime,
-                    checked = middayEnabled,
-                    onTimeClick = { chooseTime(ReminderType.MIDDAY, middayTime) },
-                    onCheckedChange = { enabled ->
-                        middayEnabled = enabled
-                        preferences.middayEnabled = enabled
-                        if (enabled) {
-                            scheduler.schedule(ReminderType.MIDDAY)
-                            requestPermissionIfNeeded()
-                        } else {
-                            scheduler.cancel(ReminderType.MIDDAY)
-                        }
-                    }
-                )
-                ReminderToggleRow(
-                    title = "提醒二",
-                    time = eveningTime,
-                    checked = eveningEnabled,
-                    onTimeClick = { chooseTime(ReminderType.EVENING, eveningTime) },
-                    onCheckedChange = { enabled ->
-                        eveningEnabled = enabled
-                        preferences.eveningEnabled = enabled
-                        if (enabled) {
-                            scheduler.schedule(ReminderType.EVENING)
-                            requestPermissionIfNeeded()
-                        } else {
-                            scheduler.cancel(ReminderType.EVENING)
-                        }
-                    }
-                )
-
-                if (!permissionGranted && (middayEnabled || eveningEnabled)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.NotificationsOff,
-                            contentDescription = null,
-                            tint = Color(0xFFC62828)
-                        )
-                        Text(
-                            "通知权限未开启",
-                            color = Color(0xFFC62828),
-                            modifier = Modifier.weight(1f).padding(start = 8.dp)
-                        )
-                        TextButton(onClick = ::openNotificationSettings) {
-                            Text("去设置")
-                        }
+        LedgerPanel {
+            ReminderToggleRow(
+                title = ReminderType.MIDDAY.displayName,
+                time = middayTime,
+                checked = middayEnabled,
+                onTimeClick = { editingTime = ReminderType.MIDDAY },
+                onCheckedChange = { enabled ->
+                    middayEnabled = enabled
+                    preferences.middayEnabled = enabled
+                    if (enabled) {
+                        scheduler.schedule(ReminderType.MIDDAY)
+                        requestPermissionIfNeeded()
+                    } else {
+                        scheduler.cancel(ReminderType.MIDDAY)
                     }
                 }
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 18.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            ReminderToggleRow(
+                title = ReminderType.EVENING.displayName,
+                time = eveningTime,
+                checked = eveningEnabled,
+                onTimeClick = { editingTime = ReminderType.EVENING },
+                onCheckedChange = { enabled ->
+                    eveningEnabled = enabled
+                    preferences.eveningEnabled = enabled
+                    if (enabled) {
+                        scheduler.schedule(ReminderType.EVENING)
+                        requestPermissionIfNeeded()
+                    } else {
+                        scheduler.cancel(ReminderType.EVENING)
+                    }
+                }
+            )
+        }
 
-                if (!exactAlarmGranted && (middayEnabled || eveningEnabled) &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.Schedule,
-                            contentDescription = null,
-                            tint = Color(0xFFF57C00)
-                        )
-                        Text(
-                            "尚未允许准点提醒",
-                            color = Color(0xFFF57C00),
-                            modifier = Modifier.weight(1f).padding(start = 8.dp)
-                        )
-                        TextButton(onClick = {
+        val showNotificationWarning = !permissionGranted && (middayEnabled || eveningEnabled)
+        val showAlarmWarning = !exactAlarmGranted && (middayEnabled || eveningEnabled) &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        if (showNotificationWarning || showAlarmWarning) {
+            LedgerPanel {
+                if (showNotificationWarning) {
+                    PermissionRow(
+                        icon = Icons.Outlined.NotificationsOff,
+                        label = "通知权限未开启",
+                        action = "去设置",
+                        onClick = ::openNotificationSettings
+                    )
+                }
+                if (showAlarmWarning) {
+                    PermissionRow(
+                        icon = Icons.Outlined.Schedule,
+                        label = "尚未允许准点提醒",
+                        action = "去允许",
+                        onClick = {
                             val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
                                 data = Uri.parse("package:${context.packageName}")
                             }
                             context.startActivity(intent)
-                        }) {
-                            Text("去允许")
                         }
-                    }
+                    )
                 }
+            }
+        }
 
-                TextButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        when {
-                            !hasNotificationPermission(context) -> {
-                                requestPermissionIfNeeded()
-                                statusMessage = "请先允许通知权限"
-                            }
-                            ReminderNotifications.postTestNotification(context) -> {
-                                permissionGranted = true
-                                statusMessage = "测试通知已发送"
-                            }
-                            else -> {
-                                statusMessage = "通知或提醒渠道已关闭，请在系统设置中开启"
-                                openNotificationSettings()
-                            }
-                        }
+        Button(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            shape = RoundedCornerShape(14.dp),
+            onClick = {
+                when {
+                    !hasNotificationPermission(context) -> {
+                        requestPermissionIfNeeded()
+                        statusMessage = "请先允许通知权限"
                     }
-                ) {
-                    Text("发送测试通知")
+                    ReminderNotifications.postTestNotification(context) -> {
+                        permissionGranted = true
+                        statusMessage = "测试通知已发送"
+                    }
+                    else -> {
+                        statusMessage = "通知或提醒渠道已关闭，请在系统设置中开启"
+                        openNotificationSettings()
+                    }
                 }
+            }
+        ) {
+            Icon(
+                Icons.Outlined.NotificationsActive,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                "发送测试通知",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(start = 8.dp)
+            )
+        }
 
         statusMessage?.let { message ->
-            Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LedgerPanel {
+                Text(
+                    message,
+                    modifier = Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    icon: ImageVector,
+    label: String,
+    action: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = onClick) { Text(action) }
     }
 }
 
@@ -245,17 +283,44 @@ private fun ReminderToggleRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(end = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium)
-            TextButton(onClick = onTimeClick) {
-                Icon(Icons.Default.Schedule, contentDescription = null)
-                Text("每天 ${formatReminderTime(time)}", modifier = Modifier.padding(start = 6.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(role = Role.Button, onClickLabel = "修改提醒时间", onClick = onTimeClick)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                "$title · 每天",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    formatReminderTime(time),
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                )
+                Icon(
+                    Icons.Outlined.Edit,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics { contentDescription = title }
+        )
     }
 }
 

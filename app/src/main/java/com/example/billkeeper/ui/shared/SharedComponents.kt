@@ -18,17 +18,30 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
@@ -58,46 +71,77 @@ import com.example.billkeeper.data.model.centsToYuanText
 import com.example.billkeeper.data.model.formatCurrency
 import com.example.billkeeper.data.model.isValidYuanInput
 import com.example.billkeeper.data.model.parseYuanToCents
-import com.example.billkeeper.ui.theme.CATEGORY_COLORS
+import com.example.billkeeper.ui.theme.LedgerCategoryIcon
+import com.example.billkeeper.ui.theme.ledgerAmountColor
 import com.example.billkeeper.ui.theme.EXPENSE_CATEGORIES
 import com.example.billkeeper.ui.theme.INCOME_SOURCES
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+// A small bound ledger, drawn in the active theme's inks.
 @Composable
-fun BottomSummaryItem(label: String, amountCents: Long, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(formatCurrency(amountCents), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = color)
+internal fun PocketBook(modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val ink = colors.primary
+    val paper = colors.surface
+    val cover = lerp(colors.primaryContainer, ink, 0.18f)
+    Canvas(modifier.clearAndSetSemantics { }) {
+        val u = size.width / 104f
+        fun p(x: Float, y: Float) = Offset(x * u, y * u)
+        fun rect(color: Color, x: Float, y: Float, w: Float, h: Float, r: Float) {
+            drawRoundRect(color, p(x, y), Size(w * u, h * u), CornerRadius(r * u))
+        }
+        drawOval(ink.copy(alpha = 0.085f), p(12f, 73f), Size(u * 84, u * 8))
+        rotate(11f, pivot = p(53f, 44f)) {
+            rect(ink, 26f, 10f, 53f, 66f, 6f)
+            rect(paper, 26f, 12f, 51f, 61f, 5f)
+            rect(cover, 25f, 7f, 53f, 61f, 5f)
+            rect(ink, 25f, 7f, 9f, 61f, 4f)
+            rect(ink, 29f, 7f, 6f, 61f, 0f)
+            rect(paper, 42f, 19f, 26f, 17f, 2f)
+            rect(ink.copy(alpha = 0.7f), 46f, 24f, 18f, 1.6f, 0.8f)
+            rect(cover, 46f, 29f, 12f, 1.6f, 0.8f)
+            rect(ink, 61f, 70f, 6f, 10f, 0.7f)
+            for (y in listOf(19f, 32f, 45f, 58f)) rect(paper, 21f, y, 9f, 2.4f, 1.2f)
+        }
+        rotate(29f, pivot = p(84f, 59f)) {
+            rect(ink, 81f, 39f, 6f, 42f, 3f)
+            rect(paper, 81f, 45f, 6f, 2f, 0f)
+            rect(cover, 83f, 49f, 1.5f, 26f, 0.6f)
+            drawLine(ink, p(84f, 79f), p(84f, 84f), strokeWidth = 2f * u)
+        }
+    }
+}
+
+@Composable
+fun RowScope.BottomSummaryItem(label: String, amountCents: Long, color: Color) {
+    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val amount = formatCurrency(amountCents)
+        Text(
+            amount, fontSize = if (amount.length > 10) 13.sp else 16.sp,
+            fontWeight = FontWeight.SemiBold, color = color, textAlign = TextAlign.Center
+        )
     }
 }
 
 @Composable
 fun CategoryRow(cat: CategorySummary, onClick: () -> Unit) {
-    val color = CATEGORY_COLORS[cat.category] ?: MaterialTheme.colorScheme.outline
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier.size(40.dp).background(color, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(cat.category.first().toString(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(cat.category, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(formatCurrency(cat.totalCents), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFFC62828))
-                Spacer(Modifier.width(8.dp))
-                Icon(Icons.Default.ChevronRight, contentDescription = "查看${cat.category}支出明细")
-            }
-        }
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LedgerCategoryIcon(cat.category, isIncome = false)
+        Spacer(Modifier.width(12.dp))
+        Text(cat.category, modifier = Modifier.weight(1f), fontSize = 15.sp)
+        Text(formatCurrency(cat.totalCents), fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(6.dp))
+        Icon(
+            Icons.Default.ChevronRight, contentDescription = "查看${cat.category}支出明细",
+            modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline
+        )
     }
 }
 
@@ -105,40 +149,79 @@ fun CategoryRow(cat: CategorySummary, onClick: () -> Unit) {
 fun BillRow(
     bill: BillItem,
     onEdit: ((BillItem) -> Unit)? = null,
-    onDelete: ((BillItem) -> Unit)? = null
+    onDelete: ((BillItem) -> Unit)? = null,
+    first: Boolean = true,
+    last: Boolean = true
 ) {
-    val color = CATEGORY_COLORS[bill.category] ?: MaterialTheme.colorScheme.outline
-    val df = remember { SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()) }
-    val isRetroactive = isRetroactiveEntry(bill.date)
-    
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(modifier = Modifier.size(36.dp).background(color, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                Text(bill.category.first().toString(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(bill.category, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-                if (bill.note.isNotBlank()) Text(bill.note, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val timeStr = df.format(Date(bill.date))
-                val prefix = if (isRetroactive) "补记 " else ""
-                Text("$prefix$timeStr", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
-            }
-            Text("- ${formatCurrency(bill.amountCents)}", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFFC62828))
-            if (onEdit != null || onDelete != null) Spacer(Modifier.width(4.dp))
-            if (onEdit != null) {
-                IconButton(onClick = { onEdit(bill) }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "编辑", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+    TransactionRow(
+        bill.category, bill.note, bill.date, bill.amountCents, isIncome = false, first, last,
+        onEdit = onEdit?.let { { it(bill) } }, onDelete = onDelete?.let { { it(bill) } }
+    )
+}
+
+@Composable
+fun IncomeRow(
+    income: IncomeItem,
+    onEdit: (IncomeItem) -> Unit,
+    onDelete: (IncomeItem) -> Unit,
+    first: Boolean = true,
+    last: Boolean = true
+) {
+    TransactionRow(
+        income.source, income.note, income.date, income.amountCents, isIncome = true, first, last,
+        onEdit = { onEdit(income) }, onDelete = { onDelete(income) }
+    )
+}
+
+@Composable
+private fun TransactionRow(
+    category: String, note: String, date: Long, amount: Long, isIncome: Boolean,
+    first: Boolean, last: Boolean, onEdit: (() -> Unit)?, onDelete: (() -> Unit)?
+) {
+    val formatter = remember { SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()) }
+    val time = (if (isRetroactiveEntry(date)) "补记 · " else "") + formatter.format(Date(date))
+    val colors = MaterialTheme.colorScheme
+    val top = if (first) 18.dp else 0.dp
+    val bottom = if (last) 18.dp else 0.dp
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(top, top, bottom, bottom), color = colors.surface
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.padding(start = 16.dp, end = if (onEdit == null) 16.dp else 6.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LedgerCategoryIcon(category, isIncome)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(category, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                        val amountText = (if (isIncome) "+ " else "− ") + formatCurrency(amount)
+                        Text(
+                            amountText, modifier = Modifier.widthIn(max = 152.dp),
+                            fontSize = if (amountText.length > 12) 13.sp else 16.sp,
+                            color = ledgerAmountColor(isIncome), fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.End
+                        )
+                    }
+                    Text(
+                        if (note.isBlank()) time else "$time · $note",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant
+                    )
+                }
+                if (onEdit != null) {
+                    IconButton(onClick = onEdit, modifier = Modifier.width(40.dp)) {
+                        Icon(Icons.Outlined.Edit, "编辑", tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                }
+                if (onDelete != null) {
+                    IconButton(onClick = onDelete, modifier = Modifier.width(40.dp)) {
+                        Icon(Icons.Outlined.DeleteOutline, "删除", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
-            if (onDelete != null) {
-                IconButton(onClick = { onDelete(bill) }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Delete, contentDescription = "删除", tint = Color(0xFFC62828), modifier = Modifier.size(18.dp))
-                }
-            }
+            if (!last) HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp), color = colors.outlineVariant)
         }
     }
 }
@@ -149,43 +232,6 @@ private fun isRetroactiveEntry(timestamp: Long): Boolean {
         .toLocalTime()
     // 判断时间是否恰好是 12:00:00
     return time.hour == 12 && time.minute == 0 && time.second == 0
-}
-
-@Composable
-fun IncomeRow(
-    income: IncomeItem,
-    onEdit: (IncomeItem) -> Unit,
-    onDelete: (IncomeItem) -> Unit
-) {
-    val df = remember { SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()) }
-    val isRetroactive = isRetroactiveEntry(income.date)
-    
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(modifier = Modifier.size(36.dp).background(Color(0xFF2E7D32), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(income.source, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-                if (income.note.isNotBlank()) Text(income.note, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val timeStr = df.format(Date(income.date))
-                val prefix = if (isRetroactive) "补记 " else ""
-                Text("$prefix$timeStr", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
-            }
-            Text("+ ${formatCurrency(income.amountCents)}", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
-            Spacer(Modifier.width(4.dp))
-            IconButton(onClick = { onEdit(income) }, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Edit, contentDescription = "编辑", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            }
-            IconButton(onClick = { onDelete(income) }, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Delete, contentDescription = "删除", tint = Color(0xFFC62828), modifier = Modifier.size(18.dp))
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -204,17 +250,19 @@ fun EditBillDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("编辑支出") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                     OutlinedTextField(
+                        shape = MaterialTheme.shapes.small,
                         value = category,
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("类别") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.fillMaxWidth().menuAnchor()
+                        modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                     )
                     ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         EXPENSE_CATEGORIES.forEach { cat ->
@@ -223,6 +271,7 @@ fun EditBillDialog(
                     }
                 }
                 OutlinedTextField(
+                    shape = MaterialTheme.shapes.small,
                     value = amountText,
                     onValueChange = {
                         if (isValidYuanInput(it)) {
@@ -234,7 +283,7 @@ fun EditBillDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     leadingIcon = { Text("¥") },
                     isError = amountError != null,
-                    supportingText = { amountError?.let { Text(it) } },
+                    supportingText = amountError?.let { message -> { Text(message) } },
                     modifier = Modifier.fillMaxWidth()
                 )
                 EditDateField(
@@ -242,6 +291,7 @@ fun EditBillDialog(
                     onDateSelected = { selectedDate = it }
                 )
                 OutlinedTextField(
+                    shape = MaterialTheme.shapes.small,
                     value = noteText,
                     onValueChange = { noteText = it },
                     label = { Text("备注（可选）") },
@@ -288,17 +338,19 @@ fun EditIncomeDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("编辑收入") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                     OutlinedTextField(
+                        shape = MaterialTheme.shapes.small,
                         value = source,
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("来源") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.fillMaxWidth().menuAnchor()
+                        modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                     )
                     ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         INCOME_SOURCES.forEach { src ->
@@ -307,6 +359,7 @@ fun EditIncomeDialog(
                     }
                 }
                 OutlinedTextField(
+                    shape = MaterialTheme.shapes.small,
                     value = amountText,
                     onValueChange = {
                         if (isValidYuanInput(it)) {
@@ -318,7 +371,7 @@ fun EditIncomeDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     leadingIcon = { Text("¥") },
                     isError = amountError != null,
-                    supportingText = { amountError?.let { Text(it) } },
+                    supportingText = amountError?.let { message -> { Text(message) } },
                     modifier = Modifier.fillMaxWidth()
                 )
                 EditDateField(
@@ -326,6 +379,7 @@ fun EditIncomeDialog(
                     onDateSelected = { selectedDate = it }
                 )
                 OutlinedTextField(
+                    shape = MaterialTheme.shapes.small,
                     value = noteText,
                     onValueChange = { noteText = it },
                     label = { Text("备注（可选）") },
@@ -375,7 +429,7 @@ private fun EditDateField(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small)
                 .clickable { showDatePicker = true }
                 .padding(horizontal = 12.dp, vertical = 14.dp)
         ) {
@@ -404,7 +458,7 @@ private fun EditDateField(
             confirmButton = {
                 TextButton(onClick = {
                     datePickerState.selectedDateMillis?.let {
-                        val selectedDay=it.toLocalStartOfDayMillis()
+                        val selectedDay = it.toLocalStartOfDayMillis()
                         onDateSelected(selectedDay.withTimeFrom(selectedDate))
                     }
                     showDatePicker = false
@@ -431,76 +485,52 @@ fun PieChart(
     modifier: Modifier = Modifier,
     title: String = ""
 ) {
-    val totalCents = remember(slices) { slices.sumOf { it.valueCents } }
-    val holeColor = MaterialTheme.colorScheme.surface
-    val legendRows = remember(slices) {
-        slices.sortedByDescending { it.valueCents }.chunked(2)
-    }
-    if (totalCents <= 0 || slices.isEmpty()) {
-        Box(modifier = modifier, contentAlignment = Alignment.Center) {
-            Text("暂无数据", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-        }
+    val totalCents = slices.sumOf { it.valueCents }
+    val colors = MaterialTheme.colorScheme
+    if (totalCents <= 0) {
+        Text("暂无数据", modifier = modifier, color = colors.onSurfaceVariant)
         return
     }
 
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (title.isNotEmpty()) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(bottom = 8.dp))
-        }
-
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(200.dp)) {
+    val ordered = remember(slices) { slices.sortedByDescending { it.valueCents } }
+    Column(modifier = modifier) {
+        if (title.isNotEmpty()) Text(title, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(18.dp))
+        Box(modifier = Modifier.size(158.dp).align(Alignment.CenterHorizontally), contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val canvasSize = this.size
-                val canvasCenter = this.center
+                val band = 16.dp.toPx()
                 var startAngle = -90f
-                slices.forEach { slice ->
+                ordered.forEach { slice ->
                     val sweep = (slice.valueCents.toDouble() / totalCents * 360).toFloat()
+                    val gap = if (ordered.size == 1) 0f else minOf(2.2f, sweep * 0.15f)
                     drawArc(
-                        color = slice.color,
-                        startAngle = startAngle,
-                        sweepAngle = sweep,
-                        useCenter = true,
-                        size = canvasSize
+                        color = slice.color, startAngle = startAngle + gap / 2,
+                        sweepAngle = sweep - gap, useCenter = false,
+                        topLeft = Offset(band / 2, band / 2),
+                        size = Size(size.width - band, size.height - band), style = Stroke(band)
                     )
                     startAngle += sweep
                 }
-                drawCircle(
-                    color = holeColor,
-                    radius = canvasSize.minDimension * 0.32f,
-                    center = canvasCenter
-                )
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(formatCurrency(totalCents), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            Text("合计", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("合计", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                val total = formatCurrency(totalCents)
+                Text(total, fontSize = if (total.length > 9) 14.sp else 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             }
         }
-
-        Spacer(Modifier.height(12.dp))
-
-        legendRows.forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
+        Spacer(Modifier.height(16.dp))
+        ordered.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 row.forEach { slice ->
-                    val pct = "%.1f%%".format(slice.valueCents.toDouble() / totalCents * 100)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.size(10.dp)
-                                .background(slice.color, RoundedCornerShape(2.dp))
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(slice.label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                        Text(pct, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.weight(1f).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(9.dp).background(slice.color, RoundedCornerShape(3.dp)))
+                        Spacer(Modifier.width(7.dp))
+                        Text(slice.label, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text("%.1f%%".format(slice.valueCents.toDouble() / totalCents * 100),
+                            fontSize = 13.sp, color = colors.onSurfaceVariant)
                     }
                 }
-                if (row.size == 1) {
-                    Spacer(Modifier.weight(1f))
-                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

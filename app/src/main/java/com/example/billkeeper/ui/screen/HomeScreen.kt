@@ -1,20 +1,19 @@
 package com.example.billkeeper.ui.screen
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Today
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,32 +22,36 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.billkeeper.data.local.entity.BillItem
 import com.example.billkeeper.data.local.entity.IncomeItem
 import com.example.billkeeper.ui.shared.BottomSummaryItem
 import com.example.billkeeper.ui.shared.EditBillDialog
 import com.example.billkeeper.ui.shared.EditIncomeDialog
+import com.example.billkeeper.ui.theme.ledgerAmountColor
 import com.example.billkeeper.viewmodel.LedgerViewModel
+import java.time.YearMonth
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     vm: LedgerViewModel,
@@ -59,106 +62,102 @@ fun HomeScreen(
     val tabs = remember { listOf("支出总览", "记录支出", "录入收入") }
     val pagerState = rememberPagerState { tabs.size }
     val coroutineScope = rememberCoroutineScope()
-    val monthlyUiState by vm.monthlyUiState.collectAsStateWithLifecycle()
+    val monthly by vm.monthlyUiState.collectAsStateWithLifecycle()
     var billToEdit by remember { mutableStateOf<BillItem?>(null) }
     var incomeToEdit by remember { mutableStateOf<IncomeItem?>(null) }
+    var quickEntry by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+
+    val focus = LocalFocusManager.current
+    LaunchedEffect(pagerState.currentPage) { focus.clearFocus() }
 
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
-                title = { Text("小小账本", fontWeight = FontWeight.Bold) },
-                actions = {
-                    IconButton(onClick = onOpenMoreFeatures) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "更多功能")
+            Surface(color = colors.surface) {
+                Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+                    LedgerHeader(
+                        monthly.monthLabel, vm::goToPreviousMonth, vm::goToNextMonth,
+                        vm::jumpToCurrentMonth, onOpenMoreFeatures
+                    )
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().selectableGroup()) {
+                            tabs.forEachIndexed { index, title ->
+                                val selected = pagerState.currentPage == index
+                                Tab(
+                                    selected = selected,
+                                    onClick = { coroutineScope.launch { pagerState.animateScrollToPage(index) } },
+                                    selectedContentColor = colors.primary,
+                                    unselectedContentColor = colors.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                ) {
+                                    Text(
+                                        title,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontSize = 15.sp,
+                                        modifier = Modifier.padding(vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+                        val tabWidth = maxWidth / tabs.size
+                        Box(
+                            Modifier.align(Alignment.BottomStart)
+                                .offset {
+                                    val center = pagerState.currentPage + pagerState.currentPageOffsetFraction + 0.5f
+                                    androidx.compose.ui.unit.IntOffset((tabWidth * center - 15.dp).roundToPx(), 0)
+                                }
+                                .size(30.dp, 3.dp)
+                                .background(colors.primary, RoundedCornerShape(2.dp))
+                        )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                    actionIconContentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            )
+                }
+            }
         },
         bottomBar = {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shadowElevation = 8.dp,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
+            if (pagerState.currentPage == 0) {
+                Box(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    val balance = monthlyUiState.totalIncomeCents - monthlyUiState.totalExpenseCents
-                    BottomSummaryItem("本月收入", monthlyUiState.totalIncomeCents, Color(0xFF2E7D32))
-                    BottomSummaryItem("本月支出", monthlyUiState.totalExpenseCents, Color(0xFFC62828))
-                    BottomSummaryItem(
-                        "本月结余",
-                        balance,
-                        if (balance >= 0) Color(0xFF2E7D32) else Color(0xFFC62828)
-                    )
+                    Button(
+                        onClick = { quickEntry = true },
+                        modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().heightIn(min = 52.dp),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Icon(Icons.Outlined.EditNote, contentDescription = null, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("快速记一笔", fontSize = 16.sp)
+                    }
+                }
+            } else if (WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
+                Surface(color = colors.surface) {
+                    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp)) {
+                        val balance = monthly.totalIncomeCents - monthly.totalExpenseCents
+                        BottomSummaryItem("本月收入", monthly.totalIncomeCents, colors.primary)
+                        BottomSummaryItem("本月支出", monthly.totalExpenseCents, colors.onSurface)
+                        BottomSummaryItem("本月结余", balance, ledgerAmountColor(balance >= 0))
+                    }
                 }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding)) {
-            MonthSelectorBar(
-                monthLabel = monthlyUiState.monthLabel,
-                onPreviousMonth = vm::goToPreviousMonth,
-                onNextMonth = vm::goToNextMonth,
-                onCurrentMonth = vm::jumpToCurrentMonth
-            )
-            TabRow(
-                selectedTabIndex = pagerState.currentPage,
-                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                contentColor = MaterialTheme.colorScheme.primary
-            ) {
-                tabs.forEachIndexed { index, title ->
-                    Tab(
-                        selected = pagerState.currentPage == index,
-                        onClick = { coroutineScope.launch { pagerState.scrollToPage(index) } },
-                        text = {
-                            Text(
-                                title,
-                                fontWeight = if (pagerState.currentPage == index) {
-                                    FontWeight.Bold
-                                } else {
-                                    FontWeight.Normal
-                                }
-                            )
-                        }
-                    )
-                }
-            }
-
-            HorizontalPager(
-                beyondViewportPageCount = 1,
-                state = pagerState,
-                key = { page -> page },
-                userScrollEnabled = true,
-                modifier = Modifier.weight(1f)
-            ) { page ->
-                when (page) {
-                    0 -> ExpenseSummaryTab(vm, onOpenCategoryExpenses)
-                    1 -> ImportBillTab(
-                        vm,
-                        onEditBill = { billToEdit = it },
-                        onDeleteBill = vm::deleteBill
-                    )
-                    2 -> AddIncomeTab(
-                        vm,
-                        onEditIncome = { incomeToEdit = it },
-                        onDeleteIncome = vm::deleteIncome
-                    )
-                }
+        HorizontalPager(
+            beyondViewportPageCount = 1,
+            state = pagerState,
+            key = { it },
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+        ) { page ->
+            when (page) {
+                0 -> ExpenseSummaryTab(vm, onOpenCategoryExpenses)
+                1 -> ImportBillTab(vm, onEditBill = { billToEdit = it }, onDeleteBill = vm::deleteBill)
+                2 -> AddIncomeTab(vm, onEditIncome = { incomeToEdit = it }, onDeleteIncome = vm::deleteIncome)
             }
         }
     }
+
+    if (quickEntry) QuickEntrySheet(vm) { quickEntry = false }
 
     billToEdit?.let { bill ->
         EditBillDialog(
@@ -183,42 +182,56 @@ fun HomeScreen(
 }
 
 @Composable
-private fun MonthSelectorBar(
+private fun LedgerHeader(
     monthLabel: String,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
-    onCurrentMonth: () -> Unit
+    onCurrentMonth: () -> Unit,
+    onOpenMoreFeatures: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-        tonalElevation = 1.dp
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 2.dp)
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scale = LocalDensity.current.fontScale
+        val compact = maxWidth < 365.dp || scale > 1.15f
+        val iconOnly = maxWidth < (132 + 144 * scale).dp
+        val now = YearMonth.now()
+        val currentMonth = monthLabel == "${now.year}年${now.monthValue}月"
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(start = if (compact) 12.dp else 18.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onPreviousMonth,
-                modifier = Modifier.align(Alignment.CenterStart)
-            ) {
-                Icon(Icons.Default.ChevronLeft, contentDescription = "上月")
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                if (!compact || iconOnly) {
+                    Icon(
+                        Icons.Outlined.AutoStories, contentDescription = if (iconOnly) "小小账本" else null,
+                        tint = colors.primary, modifier = Modifier.size(25.dp)
+                    )
+                    Spacer(Modifier.width(7.dp))
+                }
+                if (!iconOnly) {
+                    Text("小小账本", fontWeight = FontWeight.Bold, fontSize = if (compact) 16.sp else 20.sp)
+                }
             }
-            Text(
-                text = monthLabel,
-                modifier = Modifier.align(Alignment.Center),
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-            Row(modifier = Modifier.align(Alignment.CenterEnd)) {
-                IconButton(onClick = onCurrentMonth) {
-                    Icon(Icons.Default.Today, contentDescription = "回到本月")
+            IconButton(onClick = onPreviousMonth, modifier = Modifier.width(if (compact) 34.dp else 40.dp)) {
+                Icon(Icons.Default.ChevronLeft, contentDescription = "上月", tint = colors.onSurfaceVariant)
+            }
+            Column(
+                Modifier.heightIn(min = 48.dp)
+                    .semantics { contentDescription = "$monthLabel，回到本月" }
+                    .clickable(onClickLabel = "回到本月", onClick = onCurrentMonth),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(monthLabel, fontSize = if (compact) 13.sp else 15.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+                if (!currentMonth) {
+                    Text("回到本月", fontSize = 11.sp, lineHeight = 14.sp, color = colors.onSurfaceVariant)
                 }
-                IconButton(onClick = onNextMonth) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "下月")
-                }
+            }
+            IconButton(onClick = onNextMonth, modifier = Modifier.width(if (compact) 34.dp else 40.dp)) {
+                Icon(Icons.Default.ChevronRight, contentDescription = "下月", tint = colors.onSurfaceVariant)
+            }
+            IconButton(onClick = onOpenMoreFeatures) {
+                Icon(Icons.Outlined.GridView, contentDescription = "更多功能", modifier = Modifier.size(23.dp))
             }
         }
     }

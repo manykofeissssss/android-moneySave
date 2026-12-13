@@ -6,9 +6,8 @@
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_transparent_icon</item>
         <item name="postSplashScreenTheme">@style/Theme.BillKeeper</item>
     </style>
-    <style name="Theme.BillKeeper.Cropper" parent="Theme.AppCompat.Light.DarkActionBar">
-        <item name="colorPrimary">#1B5E20</item>
-        <item name="colorPrimaryDark">#1B5E20</item>
-        <item name="colorAccent">#FFFFFF</item>
+    <style name="Theme.BillKeeper.Cropper" parent="Theme.AppCompat.DayNight">
+        <item name="android:statusBarColor">?android:attr/colorBackground</item>
+        <item name="android:windowLightStatusBar">?attr/isLightTheme</item>
     </style>
 </resources>

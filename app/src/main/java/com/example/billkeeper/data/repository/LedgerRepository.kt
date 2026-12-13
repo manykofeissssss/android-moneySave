@@ -8,8 +8,11 @@ import com.example.billkeeper.data.local.entity.IncomeItem
 import com.example.billkeeper.data.local.entity.MonthlyBudget
 import com.example.billkeeper.data.local.entity.RecurringEntry
 import com.example.billkeeper.data.model.CategorySummary
+import com.example.billkeeper.data.model.DatedAmount
+import com.example.billkeeper.data.model.LedgerEntry
 import com.example.billkeeper.domain.recurring.RecurringEntryType
 import kotlinx.coroutines.flow.Flow
+import java.time.YearMonth
 
 class LedgerRepository(private val db: AppDatabase) {
     val allBills: Flow<List<BillItem>> = db.billDao().getAll()
@@ -17,6 +20,21 @@ class LedgerRepository(private val db: AppDatabase) {
     val totalExpense: Flow<Long> = db.billDao().getTotalExpense()
 
     val currentFunds: Flow<CurrentFunds?> = db.currentFundsDao().observe()
+
+    fun searchEntries(
+        startMs: Long,
+        endExclusiveMs: Long,
+        minCents: Long = Long.MIN_VALUE,
+        maxCents: Long = Long.MAX_VALUE,
+        isIncome: Boolean? = null,
+        category: String? = null,
+        keyword: String = ""
+    ): Flow<List<LedgerEntry>> = db.ledgerQueryDao().search(
+        startMs, endExclusiveMs, minCents, maxCents, isIncome, category, keyword
+    )
+
+    fun amountsBetween(startMs: Long, endExclusiveMs: Long): Flow<List<DatedAmount>> =
+        db.ledgerQueryDao().amountsBetween(startMs, endExclusiveMs)
 
     suspend fun saveCurrentFunds(amountCents: Long) = db.withTransaction {
         db.currentFundsDao().save(
@@ -59,6 +77,17 @@ class LedgerRepository(private val db: AppDatabase) {
 
     suspend fun upsertBudget(budget: MonthlyBudget) =
         db.monthlyBudgetDao().upsert(budget)
+
+    /** 返回新增的分类数。若上月没有预算，返回 null。 */
+    suspend fun carryOverBudgets(target: YearMonth): Int? = db.withTransaction {
+        val dao = db.monthlyBudgetDao()
+        val previous = target.minusMonths(1)
+        val source = dao.getByMonth(previous.year, previous.monthValue)
+        if (source.isEmpty()) return@withTransaction null
+
+        val budgets = source.map { it.copy(year = target.year, month = target.monthValue) }
+        dao.insertMissing(budgets).count { rowId -> rowId != -1L }
+    }
 
     suspend fun deleteBudget(
         year: Int,

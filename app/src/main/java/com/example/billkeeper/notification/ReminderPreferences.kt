@@ -16,21 +16,17 @@ class ReminderPreferences(context: Context) {
         get() = preferences.getBoolean(KEY_EVENING_ENABLED, false)
         set(value) = preferences.edit().putBoolean(KEY_EVENING_ENABLED, value).apply()
 
-    var middayHour: Int
+    private val middayHour: Int
         get() = preferences.getInt(KEY_MIDDAY_HOUR, ReminderType.MIDDAY.defaultHour)
-        set(value) = preferences.edit().putInt(KEY_MIDDAY_HOUR, value).apply()
 
-    var middayMinute: Int
+    private val middayMinute: Int
         get() = preferences.getInt(KEY_MIDDAY_MINUTE, ReminderType.MIDDAY.defaultMinute)
-        set(value) = preferences.edit().putInt(KEY_MIDDAY_MINUTE, value).apply()
 
-    var eveningHour: Int
+    private val eveningHour: Int
         get() = preferences.getInt(KEY_EVENING_HOUR, ReminderType.EVENING.defaultHour)
-        set(value) = preferences.edit().putInt(KEY_EVENING_HOUR, value).apply()
 
-    var eveningMinute: Int
+    private val eveningMinute: Int
         get() = preferences.getInt(KEY_EVENING_MINUTE, ReminderType.EVENING.defaultMinute)
-        set(value) = preferences.edit().putInt(KEY_EVENING_MINUTE, value).apply()
 
     fun isEnabled(type: ReminderType): Boolean = when (type) {
         ReminderType.MIDDAY -> middayEnabled
@@ -44,17 +40,24 @@ class ReminderPreferences(context: Context) {
 
     fun setTime(type: ReminderType, hour: Int, minute: Int) {
         require(hour in 0..23 && minute in 0..59) { "Invalid reminder time" }
+        val editor = preferences.edit()
         when (type) {
-            ReminderType.MIDDAY -> {
-                middayHour = hour
-                middayMinute = minute
-            }
-            ReminderType.EVENING -> {
-                eveningHour = hour
-                eveningMinute = minute
-            }
+            ReminderType.MIDDAY -> editor.putInt(KEY_MIDDAY_HOUR, hour).putInt(KEY_MIDDAY_MINUTE, minute)
+            ReminderType.EVENING -> editor.putInt(KEY_EVENING_HOUR, hour).putInt(KEY_EVENING_MINUTE, minute)
         }
+        editor.apply()
     }
+
+    internal fun scheduledAt(type: ReminderType): Long? =
+        preferences.getLong(type.scheduleKey, 0L).takeIf { it > 0 }
+
+    internal fun setScheduledAt(type: ReminderType, millis: Long?) {
+        val editor = preferences.edit()
+        if (millis == null) editor.remove(type.scheduleKey) else editor.putLong(type.scheduleKey, millis)
+        editor.apply()
+    }
+
+    private val ReminderType.scheduleKey get() = "scheduled_at_${name}"
 
     companion object {
         private const val PREFERENCES_NAME = "reminder_preferences"

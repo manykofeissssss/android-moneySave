@@ -31,9 +31,14 @@ object ReminderNotifications {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
+    fun postTestNotification(context: Context): Boolean =
+        post(context, TEST_NOTIFICATION_ID, "测试提醒", "通知可以正常显示，定时提醒还需系统按时唤醒。")
+
+    fun postReminder(context: Context, type: ReminderType): Boolean =
+        post(context, type.notificationId, type.title, type.message)
+
     @SuppressLint("MissingPermission")
-    fun postTestNotification(context: Context): Boolean {
-        createChannel(context)
+    private fun post(context: Context, id: Int, title: String, message: String): Boolean {
         if (!canPostNotifications(context)) return false
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
@@ -41,61 +46,39 @@ object ReminderNotifications {
         }
         val contentIntent = PendingIntent.getActivity(
             context,
-            TEST_NOTIFICATION_ID,
+            id,
             openAppIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("测试提醒")
-            .setContentText("通知功能正常，两次记账提醒会按设置时间发送。")
+            .setContentTitle(title)
+            .setContentText(message)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
             .build()
-        NotificationManagerCompat.from(context).notify(TEST_NOTIFICATION_ID, notification)
-        return true
+        return try {
+            NotificationManagerCompat.from(context).notify(id, notification)
+            true
+        } catch (_: SecurityException) {
+            // Notification permission can change between checking it and posting.
+            false
+        }
     }
 }
 
 class ReminderReceiver : BroadcastReceiver() {
-    @SuppressLint("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
         val type = ReminderType.fromAction(intent.action) ?: return
-        val preferences = ReminderPreferences(context)
-        if (!preferences.isEnabled(type)) return
-
-        ReminderNotifications.createChannel(context)
-        if (canPostNotifications(context)) {
-            val openAppIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val contentIntent = PendingIntent.getActivity(
-                context,
-                type.requestCode,
-                openAppIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val notification = NotificationCompat.Builder(context, ReminderNotifications.CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(type.title)
-                .setContentText(type.message)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setContentIntent(contentIntent)
-                .setAutoCancel(true)
-                .build()
-            NotificationManagerCompat.from(context).notify(type.notificationId, notification)
-        }
-
-        ReminderScheduler(context).schedule(type)
+        ReminderScheduler(context).onAlarm(type)
     }
 }
 
 class ReminderRestoreReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        ReminderScheduler(context).syncSchedules()
+        ReminderScheduler(context).syncSchedules(refreshBackup = intent.action == Intent.ACTION_TIME_CHANGED)
     }
 }
 

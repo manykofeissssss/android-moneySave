@@ -1,49 +1,37 @@
 package com.example.billkeeper.ui.screen
 
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.text.input.KeyboardType
-import com.example.billkeeper.data.model.isValidYuanInput
-import com.example.billkeeper.data.model.parseYuanToCents
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.PieChartOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,232 +40,100 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.billkeeper.data.model.centsToYuanText
 import com.example.billkeeper.data.model.formatCurrency
-import com.example.billkeeper.ui.shared.CategoryRow
+import com.example.billkeeper.data.model.isValidYuanInput
+import com.example.billkeeper.data.model.parseYuanToCents
 import com.example.billkeeper.ui.shared.BillRow
+import com.example.billkeeper.ui.shared.CategoryRow
 import com.example.billkeeper.ui.shared.LedgerEntryForm
+import com.example.billkeeper.ui.shared.PocketBook
 import com.example.billkeeper.ui.theme.EXPENSE_CATEGORIES
 import com.example.billkeeper.ui.theme.INCOME_SOURCES
-import com.example.billkeeper.viewmodel.LedgerViewModel
-import kotlin.math.abs
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import com.example.billkeeper.ui.theme.LedgerIcon
+import com.example.billkeeper.ui.theme.LedgerPanel
 import com.example.billkeeper.viewmodel.BudgetProgressUi
 import com.example.billkeeper.viewmodel.CategoryExpensesUiState
+import com.example.billkeeper.viewmodel.LedgerViewModel
+import com.example.billkeeper.viewmodel.MonthlyUiState
+import kotlin.math.abs
 
 @Composable
 fun ExpenseSummaryTab(vm: LedgerViewModel, onOpenCategoryExpenses: (String) -> Unit) {
     val uiState by vm.monthlyUiState.collectAsStateWithLifecycle()
     val budgetProgress by vm.monthlyBudgetProgress.collectAsStateWithLifecycle()
-    var showQuickEntry by rememberSaveable { mutableStateOf(false) }
     var showBudgetEditor by rememberSaveable { mutableStateOf(false) }
     var budgetToDelete by rememberSaveable { mutableStateOf<String?>(null) }
-    var categorySummaryExpanded by rememberSaveable { mutableStateOf(false) }
-    val monthlyTotalExp = uiState.totalExpenseCents
-    val monthlyTotalInc = uiState.totalIncomeCents
+    var categorySummaryExpanded by rememberSaveable { mutableStateOf(true) }
     val remainingFundsCents by vm.remainingFundsCents.collectAsStateWithLifecycle()
-    val prevMonthExp = uiState.prevMonthExpenseCents
-    val listState = rememberLazyListState()
-
-
-    val momChange = if (prevMonthExp > 0) monthlyTotalExp - prevMonthExp else 0L
-    val momPercent = if (prevMonthExp > 0) (momChange.toDouble() / prevMonthExp) * 100 else 0.0
+    val colors = MaterialTheme.colorScheme
 
     LazyColumn(
-        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text("月度支出", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f), fontSize = 14.sp)
-                        Text(
-                            formatCurrency(monthlyTotalExp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 4.dp)
-                        ) {
-                            Text(
-                                "共 ${uiState.bills.size} 笔",
-                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
-                                fontSize = 13.sp
-                            )
-                            if (monthlyTotalInc > 0) {
-                                Text(
-                                    "  |  收入 ${formatCurrency(monthlyTotalInc)}",
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
-                                    fontSize = 13.sp
-                                )
-                            }
-                        }
-                        Text(
-                            "本月结余 ${formatCurrency(monthlyTotalInc - monthlyTotalExp)}",
-                            color = if (monthlyTotalInc - monthlyTotalExp >= 0) {
-                                Color(0xFFA5D6A7)
-                            } else {
-                                Color(0xFFEF9A9A)
-                            },
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 8.dp)
-                        )
-                    }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(start = 16.dp)
-                    ) {
-                        Text(
-                            "资金剩余",
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f),
-                            fontSize = 14.sp
-                        )
-                        Text(
-                            formatCurrency(remainingFundsCents),
-                            color = if (remainingFundsCents >= 0) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                Color(0xFFFFCDD2)
-                            },
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            if (prevMonthExp > 0) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("较上月", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val arrow = if (momChange > 0) "↑" else if (momChange < 0) "↓" else "→"
-                            val changeColor = if (momChange > 0) {
-                                Color(0xFFC62828)
-                            } else if (momChange < 0) {
-                                Color(0xFF2E7D32)
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Text(
-                                "$arrow ${formatCurrency(abs(momChange))}",
-                                color = changeColor,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
-                            )
-                            Text(
-                                " (%.1f%%)".format(abs(momPercent)),
-                                color = changeColor.copy(alpha = 0.7f),
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Button(
-                onClick = { showQuickEntry = true },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("快速记一笔")
-            }
-        }
-
+        item { MonthOverview(uiState, remainingFundsCents) }
         item {
             BudgetOverviewSection(
                 items = budgetProgress,
                 onAddBudget = { showBudgetEditor = true },
+                onCarryOverBudgets = vm::carryOverBudgets,
                 onDeleteBudget = { budgetToDelete = it }
             )
         }
-
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { categorySummaryExpanded = !categorySummaryExpanded }
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("分类汇总", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "${uiState.categorySummary.size} 类",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp
-                    )
+            LedgerPanel {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { categorySummaryExpanded = !categorySummaryExpanded }
+                        .padding(horizontal = 16.dp).heightIn(min = 58.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("分类汇总", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (uiState.categorySummary.isNotEmpty()) {
+                        Text("${uiState.categorySummary.size} 类", color = colors.onSurfaceVariant, fontSize = 13.sp)
+                        Spacer(Modifier.width(4.dp))
+                    }
                     Icon(
-                        imageVector = if (categorySummaryExpanded) {
-                            Icons.Default.ExpandLess
-                        } else {
-                            Icons.Default.ExpandMore
-                        },
+                        if (categorySummaryExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = if (categorySummaryExpanded) "收起分类汇总" else "展开分类汇总",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = colors.onSurfaceVariant
                     )
                 }
-            }
-        }
-
-        if (categorySummaryExpanded) {
-            if (uiState.categorySummary.isEmpty()) {
-                item { Text("暂无支出记录", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 20.dp)) }
-            } else {
-                items(uiState.categorySummary, key = { it.category }) { cat ->
-                    CategoryRow(cat, onClick = { onOpenCategoryExpenses(cat.category) })
+                if (categorySummaryExpanded) {
+                    if (uiState.categorySummary.isEmpty()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LedgerIcon(Icons.Outlined.PieChartOutline)
+                            Spacer(Modifier.width(12.dp))
+                            Text("本月暂无支出记录", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    } else {
+                        uiState.categorySummary.forEachIndexed { index, cat ->
+                            if (index > 0) HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp))
+                            CategoryRow(cat, onClick = { onOpenCategoryExpenses(cat.category) })
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
                 }
             }
         }
     }
 
-    if (showQuickEntry) {
-        QuickEntrySheet(
-            vm = vm,
-            onDismiss = { showQuickEntry = false }
-        )
-    }
     if (showBudgetEditor) {
         BudgetEditorDialog(
             onSave = vm::setBudget,
@@ -297,50 +153,138 @@ fun ExpenseSummaryTab(vm: LedgerViewModel, onOpenCategoryExpenses: (String) -> U
 }
 
 @Composable
+private fun MonthOverview(state: MonthlyUiState, funds: Long) {
+    val colors = MaterialTheme.colorScheme
+    val balance = state.totalIncomeCents - state.totalExpenseCents
+    val amount = centsToYuanText(state.totalExpenseCents)
+    LedgerPanel {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 18.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val drawBook = maxWidth >= 286.dp && amount.length <= 8 && LocalDensity.current.fontScale <= 1.15f
+                if (drawBook) {
+                    PocketBook(Modifier.align(Alignment.CenterEnd).size(104.dp, 88.dp))
+                }
+                Column(Modifier.padding(end = if (drawBook) 106.dp else 0.dp)) {
+                    Text(
+                        "本月支出  ·  ${state.bills.size} 笔",
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    val font = when {
+                        amount.length > 15 -> 22
+                        amount.length > 9 -> 30
+                        else -> 39
+                    }
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontSize = (font * 0.61).sp)) { append("¥ ") }
+                            append(amount.substringBefore('.'))
+                            withStyle(SpanStyle(fontSize = (font * 0.71).sp)) { append("." + amount.substringAfter('.')) }
+                        },
+                        color = colors.onSurface, fontSize = font.sp, fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.7).sp, lineHeight = (font + 8).sp
+                    )
+                    if (state.prevMonthExpenseCents > 0) {
+                        val diff = state.totalExpenseCents - state.prevMonthExpenseCents
+                        val percent = "%.1f%%".format(abs(diff.toDouble()) / state.prevMonthExpenseCents * 100)
+                        val direction = if (diff > 0) "多" else "少"
+                        Text(
+                            if (diff == 0L) "与上月持平" else "较上月$direction ${formatCurrency(abs(diff))}  ·  $percent",
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 16.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val longest = maxOf(
+                    formatCurrency(state.totalIncomeCents).length,
+                    formatCurrency(balance).length,
+                    formatCurrency(funds).length
+                )
+                val stack = maxWidth < (16 + maxOf(230, longest * 27) * LocalDensity.current.fontScale).dp
+                val balanceColor = if (balance < 0) colors.error else colors.onSurface
+                val fundsColor = if (funds < 0) colors.error else colors.onSurface
+                if (stack) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MonthLine("本月收入", state.totalIncomeCents, colors.primary)
+                        MonthLine("本月结余", balance, balanceColor)
+                        MonthLine("资金剩余", funds, fundsColor)
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MonthValue("本月收入", state.totalIncomeCents, colors.primary)
+                        MonthValue("本月结余", balance, balanceColor)
+                        MonthValue("资金剩余", funds, fundsColor)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthLine(label: String, cents: Long, color: Color) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            formatCurrency(cents), modifier = Modifier.weight(1f), color = color,
+            fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.End
+        )
+    }
+}
+
+@Composable
+private fun RowScope.MonthValue(label: String, cents: Long, color: Color) {
+    Column(Modifier.weight(1f)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val value = formatCurrency(cents)
+        Text(
+            value, color = color, fontWeight = FontWeight.SemiBold,
+            fontSize = when {
+                value.length > 10 -> 12.sp
+                value.length > 8 -> 14.sp
+                else -> 16.sp
+            },
+            modifier = Modifier.padding(top = 3.dp)
+        )
+    }
+}
+
+@Composable
 fun CategoryExpensesScreen(vm: LedgerViewModel, category: String, year: Int, month: Int) {
     val expensesFlow = remember(vm, category, year, month) {
         vm.observeCategoryExpenses(category, year, month)
     }
     val uiState by expensesFlow.collectAsStateWithLifecycle<CategoryExpensesUiState?>(initialValue = null)
     val state = uiState
-
+    val colors = MaterialTheme.colorScheme
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(16.dp)
     ) {
-        item {
-            Text("${year}年${month}月", style = MaterialTheme.typography.titleMedium)
-        }
         if (state == null) {
-            item { Text("正在加载…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         } else {
             item {
-                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text("${category}支出合计", style = MaterialTheme.typography.titleMedium)
+                LedgerPanel(Modifier.padding(bottom = 14.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${year}年${month}月  ·  ${category}支出合计", color = colors.onSurfaceVariant)
                         Text(
-                            formatCurrency(state.totalExpenseCents),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            formatCurrency(state.totalExpenseCents), style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.SemiBold, color = colors.onSurface
                         )
-                        Text("共 ${state.entryCount} 笔", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (state.bills.isEmpty()) "该月暂无此类支出" else "共 ${state.entryCount} 笔",
+                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
+                        )
                     }
                 }
             }
-            if (state.bills.isEmpty()) {
-                item {
-                    Text(
-                        "该月暂无此类支出",
-                        modifier = Modifier.padding(vertical = 20.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                items(state.bills, key = { it.id }) { bill -> BillRow(bill = bill) }
+            itemsIndexed(state.bills, key = { _, bill -> bill.id }) { index, bill ->
+                BillRow(bill, first = index == 0, last = index == state.bills.lastIndex)
             }
         }
     }
@@ -350,111 +294,86 @@ fun CategoryExpensesScreen(vm: LedgerViewModel, category: String, year: Int, mon
 private fun BudgetOverviewSection(
     items: List<BudgetProgressUi>,
     onAddBudget: () -> Unit,
+    onCarryOverBudgets: () -> Unit,
     onDeleteBudget: (String) -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    val colors = MaterialTheme.colorScheme
+    LedgerPanel {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp).heightIn(min = 58.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "分类预算",
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("分类预算", style = MaterialTheme.typography.titleMedium)
+            if (items.isNotEmpty()) {
                 Text(
-                    text = "${items.size} 项",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp
+                    "${items.size} 项", modifier = Modifier.padding(start = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant
                 )
-                IconButton(onClick = onAddBudget) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "设置分类预算"
-                    )
-                }
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onAddBudget) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("设置预算", fontSize = 14.sp)
             }
         }
-
-        if (items.isEmpty()) {
-            Text(
-                text = "本月尚未设置预算",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 8.dp)
-            )
-        } else {
-            items.forEach { item ->
-                BudgetProgressRow(
-                    item = item,
-                    onDelete = { onDeleteBudget(item.category) }
-                )
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (items.isEmpty()) {
+                LedgerIcon(Icons.Outlined.AccountBalanceWallet)
+                Spacer(Modifier.width(12.dp))
             }
+            Text(
+                if (items.isEmpty()) "本月暂无预算" else "仅补齐未设置的分类",
+                modifier = Modifier.weight(1f),
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            TextButton(onClick = onCarryOverBudgets) {
+                Text("沿用上月预算", fontSize = 14.sp)
+            }
+        }
+        items.forEach { item ->
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            BudgetProgressRow(item, onDelete = { onDeleteBudget(item.category) })
         }
     }
 }
 
 @Composable
-private fun BudgetProgressRow(
-    item: BudgetProgressUi,
-    onDelete: () -> Unit
-) {
-    val statusColor = if (item.isOverBudget) {
-        Color(0xFFC62828)
-    } else {
-        Color(0xFF2E7D32)
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
+private fun BudgetProgressRow(item: BudgetProgressUi, onDelete: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val status = if (item.isOverBudget) colors.error else colors.primary
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Text(item.category, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             Text(
-                text = item.category,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
+                "${formatCurrency(item.spentCents)} / ${formatCurrency(item.limitCents)}",
+                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.widthIn(max = 184.dp)
             )
             IconButton(onClick = onDelete) {
                 Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "删除${item.category}预算",
-                    tint = Color(0xFFC62828)
+                    Icons.Outlined.DeleteOutline, contentDescription = "删除${item.category}预算",
+                    tint = colors.onSurfaceVariant, modifier = Modifier.size(19.dp)
                 )
             }
         }
-
-        Text(
-            text = "${formatCurrency(item.spentCents)} / " +
-                formatCurrency(item.limitCents),
-            color = statusColor,
-            fontSize = 13.sp
-        )
-
         LinearProgressIndicator(
             progress = { item.progress.coerceIn(0f, 1f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp),
-            color = statusColor,
-            trackColor = Color(0xFFE0E0E0)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(5.dp),
+            color = status, trackColor = colors.surfaceVariant, drawStopIndicator = {}
         )
-
         Text(
-            text = if (item.isOverBudget) {
-                "已超支 ${formatCurrency(-item.remainingCents)}"
-            } else {
-                "剩余 ${formatCurrency(item.remainingCents)}"
-            },
-            color = statusColor,
-            fontSize = 13.sp
+            text = if (item.isOverBudget) "已超支 ${formatCurrency(-item.remainingCents)}"
+                else "剩余 ${formatCurrency(item.remainingCents)}",
+            color = status, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp)
         )
     }
 }
@@ -474,14 +393,16 @@ private fun BudgetEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("设置分类预算") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExposedDropdownMenuBox(
                     expanded = expanded,
                     onExpandedChange = { expanded = !expanded }
                 ) {
                     OutlinedTextField(
+                        shape = MaterialTheme.shapes.small,
                         value = selectedCategory,
                         onValueChange = {},
                         readOnly = true,
@@ -490,7 +411,7 @@ private fun BudgetEditorDialog(
                             ExposedDropdownMenuDefaults.TrailingIcon(expanded)
                         },
                         modifier = Modifier
-                            .menuAnchor()
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                             .fillMaxWidth()
                     )
 
@@ -511,6 +432,7 @@ private fun BudgetEditorDialog(
                 }
 
                 OutlinedTextField(
+                    shape = MaterialTheme.shapes.small,
                     value = amountText,
                     onValueChange = {
                         if (isValidYuanInput(it)) {
@@ -523,7 +445,7 @@ private fun BudgetEditorDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     isError = amountError != null,
-                    supportingText = { amountError?.let { Text(it) } },
+                    supportingText = amountError?.let { message -> { Text(message) } },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -559,11 +481,12 @@ private fun DeleteBudgetConfirmationDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("删除预算") },
         text = { Text("确定删除本月“$category”分类的预算吗？") },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text("删除", color = Color(0xFFC62828))
+                Text("删除", color = MaterialTheme.colorScheme.error)
             }
         },
         dismissButton = {
@@ -576,7 +499,7 @@ private fun DeleteBudgetConfirmationDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QuickEntrySheet(
+internal fun QuickEntrySheet(
     vm: LedgerViewModel,
     onDismiss: () -> Unit
 ) {
@@ -586,6 +509,7 @@ private fun QuickEntrySheet(
 
     ModalBottomSheet(
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss
     ) {
         Column(
@@ -616,7 +540,7 @@ private fun QuickEntrySheet(
                     title = "今日支出",
                     optionLabel = "类别",
                     options = EXPENSE_CATEGORIES,
-                    actionColor = Color(0xFFC62828),
+                    actionColor = MaterialTheme.colorScheme.primary,
                     allowDateSelection = false,
                     showTitle = false,
                     onSubmit = { category, amountCents, note, date ->
@@ -629,7 +553,7 @@ private fun QuickEntrySheet(
                     title = "今日收入",
                     optionLabel = "来源",
                     options = INCOME_SOURCES,
-                    actionColor = Color(0xFF2E7D32),
+                    actionColor = MaterialTheme.colorScheme.primary,
                     allowDateSelection = false,
                     showTitle = false,
                     onSubmit = { source, amountCents, note, date ->

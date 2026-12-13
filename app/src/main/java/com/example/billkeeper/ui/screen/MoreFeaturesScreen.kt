@@ -1,96 +1,162 @@
 package com.example.billkeeper.ui.screen
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.example.billkeeper.ui.theme.LedgerIcon
+import com.example.billkeeper.ui.theme.LedgerPanel
 
 @Composable
 fun MoreFeaturesScreen(
+    onOpenLedgerSearch: () -> Unit,
+    onOpenLedgerTrend: () -> Unit,
     onOpenDailyLedger: () -> Unit,
     onOpenRecurringEntries: () -> Unit,
     onOpenReminderSettings: () -> Unit,
     onOpenAppearanceSettings: () -> Unit,
     onOpenCurrentFunds: () -> Unit
 ) {
-    val features = listOf(
-        FeatureItem(
-            title = "单日账单查询",
-            description = "查看指定日期的收入、支出与结余",
-            icon = Icons.Default.CalendarMonth,
-            onClick = onOpenDailyLedger
-        ),
-        FeatureItem(
-            title = "周期记账",
-            description = "管理每周或每月自动生成的账目",
-            icon = Icons.Default.Repeat,
-            onClick = onOpenRecurringEntries
-        ),
-        FeatureItem(
-            title = "记账提醒",
-            description = "设置每天的提醒时间与通知权限",
-            icon = Icons.Default.Notifications,
-            onClick = onOpenReminderSettings
-        ),
-        FeatureItem(
-            title = "外观设置",
-            description = "调整主题色、背景色和背景图片",
-            icon = Icons.Default.Palette,
-            onClick = onOpenAppearanceSettings
-        ),
-        FeatureItem(
-            title = "现有资金",
-            description = "修改当前现有资金金额",
-            icon = Icons.Default.AccountBalanceWallet,
-            onClick = onOpenCurrentFunds
-        )
-    )
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 8.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        items(features.size) { index ->
-            val feature = features[index]
-            ListItem(
-                headlineContent = { Text(feature.title) },
-                supportingContent = { Text(feature.description) },
-                leadingContent = {
-                    Icon(
-                        imageVector = feature.icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                },
-                trailingContent = {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "进入${feature.title}")
-                },
-                modifier = Modifier.clickable(onClick = feature.onClick)
+        LedgerPanel {
+            FeatureHeading("查询与统计")
+            FeatureRow(
+                title = "账单搜索",
+                description = "跨月查找备注、分类和金额",
+                icon = Icons.Outlined.Search,
+                onClick = onOpenLedgerSearch
             )
-            if (index < features.lastIndex) HorizontalDivider()
+            FeatureDivider()
+            FeatureRow(
+                title = "单日账单查询",
+                description = "按日期查看收支和结余",
+                icon = Icons.Outlined.CalendarMonth,
+                onClick = onOpenDailyLedger
+            )
+            FeatureDivider()
+            FeatureRow(
+                title = "收支趋势",
+                description = "对比近半年或一年的收支变化",
+                icon = Icons.AutoMirrored.Outlined.ShowChart,
+                onClick = onOpenLedgerTrend
+            )
+        }
+        LedgerPanel {
+            FeatureHeading("账本管理")
+            FeatureRow(
+                title = "周期记账",
+                description = "每周或每月自动记一笔",
+                icon = Icons.Outlined.Repeat,
+                onClick = onOpenRecurringEntries
+            )
+            FeatureDivider()
+            FeatureRow(
+                title = "现有资金",
+                description = "查看或调整资金余额",
+                icon = Icons.Outlined.AccountBalanceWallet,
+                onClick = onOpenCurrentFunds
+            )
+        }
+        LedgerPanel {
+            FeatureHeading("偏好设置")
+            FeatureRow(
+                title = "记账提醒",
+                description = "设置每日提醒时间与通知权限",
+                icon = Icons.Outlined.Notifications,
+                onClick = onOpenReminderSettings
+            )
+            FeatureDivider()
+            FeatureRow(
+                title = "外观设置",
+                description = "自定义主题色与背景",
+                icon = Icons.Outlined.Palette,
+                onClick = onOpenAppearanceSettings
+            )
         }
     }
 }
 
-private data class FeatureItem(
-    val title: String,
-    val description: String,
-    val icon: ImageVector,
-    val onClick: () -> Unit
-)
+@Composable
+private fun FeatureHeading(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 2.dp)
+    )
+}
+
+@Composable
+private fun FeatureDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 64.dp, end = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant
+    )
+}
+
+@Composable
+private fun FeatureRow(
+    title: String,
+    description: String,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        LedgerIcon(icon)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Icon(
+            Icons.Outlined.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}

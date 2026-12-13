@@ -1,60 +1,91 @@
 package com.example.billkeeper.ui.shared
 
-import android.app.TimePickerDialog
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerLayoutType
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error as semanticsError
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.billkeeper.data.model.CategorySummary
 import com.example.billkeeper.data.model.isValidYuanInput
 import com.example.billkeeper.data.model.parseYuanToCents
+import com.example.billkeeper.ui.theme.EXPENSE_CATEGORIES
+import com.example.billkeeper.ui.theme.INCOME_SOURCES
+import com.example.billkeeper.ui.theme.LedgerPanel
+import com.example.billkeeper.ui.theme.ledgerCategoryColor
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -62,6 +93,83 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+@Composable
+internal fun <T> LedgerEntryPage(
+    entries: List<T>,
+    entryId: (T) -> Int,
+    summary: List<CategorySummary>,
+    isIncome: Boolean,
+    onSubmit: (String, Long, String, Long) -> Unit,
+    entryRow: @Composable (entry: T, first: Boolean, last: Boolean) -> Unit
+) {
+    val slices = summary.filter { it.totalCents > 0 }.map {
+        PieSlice(it.category, it.totalCents, ledgerCategoryColor(it.category, isIncome))
+    }
+    val colors = MaterialTheme.colorScheme
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp)
+    ) {
+        item(key = "form") {
+            LedgerEntryForm(
+                title = if (isIncome) "收入金额" else "支出金额",
+                optionLabel = if (isIncome) "来源" else "类别",
+                options = if (isIncome) INCOME_SOURCES else EXPENSE_CATEGORIES,
+                actionColor = colors.primary,
+                enableTimeSelection = true,
+                onSubmit = onSubmit
+            )
+        }
+        if (slices.isNotEmpty()) {
+            item(key = "distribution") {
+                LedgerPanel(Modifier.padding(top = 16.dp)) {
+                    PieChart(
+                        slices = slices,
+                        title = if (isIncome) "本月收入来源" else "本月支出分布",
+                        modifier = Modifier.fillMaxWidth().padding(16.dp)
+                    )
+                }
+            }
+        }
+        item(key = "history") {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    if (isIncome) "本月收入" else "本月支出",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onBackground
+                )
+                Text(
+                    "${entries.size} 笔",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onBackground.copy(alpha = 0.72f)
+                )
+            }
+        }
+        if (entries.isEmpty()) {
+            item(key = "empty") {
+                LedgerPanel {
+                    Text(
+                        if (isIncome) "本月还没有收入记录" else "本月还没有支出记录",
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            itemsIndexed(entries, key = { _, entry -> entryId(entry) }) { index, entry ->
+                entryRow(entry, index == 0, index == entries.lastIndex)
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,59 +200,35 @@ fun LedgerEntryForm(
         Instant.ofEpochMilli(selectedDate).atZone(ZoneId.systemDefault()).toLocalDate()
     }
     val isToday = selectedLocalDate == LocalDate.now()
-    val selectedDateText = remember(selectedDate) {
-        Instant.ofEpochMilli(selectedDate).atZone(ZoneId.systemDefault()).toLocalDate().format(dateFormatter)
-    }
+    val selectedDateText = selectedLocalDate.format(dateFormatter)
     val selectedTimeText = selectedTime.format(timeFormatter)
-    val context = LocalContext.current
+    var showTimePicker by remember { mutableStateOf(false) }
+    var amountFocused by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
 
     LaunchedEffect(isToday, enableTimeSelection) {
         if (enableTimeSelection) {
-            selectedTime = if (isToday) {
-                LocalTime.now()
-            } else {
-                LocalTime.NOON
-            }
+            selectedTime = if (isToday) LocalTime.now() else LocalTime.NOON
         }
     }
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = if (showTitle) MaterialTheme.shapes.large else RectangleShape,
+        color = if (showTitle) colors.surface else Color.Transparent,
+        contentColor = colors.onSurface
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(if (showTitle) 16.dp else 0.dp)) {
             if (showTitle) {
-                Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Spacer(Modifier.height(12.dp))
+                Text(title, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
 
-            Text(optionLabel, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
-            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor()
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 12.dp, vertical = 14.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(selectedOption, fontSize = 16.sp)
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    options.forEach { option ->
-                        DropdownMenuItem(text = { Text(option) }, onClick = {
-                            selectedOption = option
-                            expanded = false
-                        })
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
+            val amountStyle = MaterialTheme.typography.headlineLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+                fontFeatureSettings = "tnum"
+            )
+            BasicTextField(
                 value = amountText,
                 onValueChange = {
                     if (isValidYuanInput(it)) {
@@ -152,124 +236,150 @@ fun LedgerEntryForm(
                         amountError = null
                     }
                 },
-                label = { Text("金额") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                leadingIcon = { Text("¥") },
-                isError = amountError != null,
-                supportingText = { amountError?.let { Text(it) } },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onFocusChanged { if (it.isFocused) onInputFocus() }
+                    .semantics {
+                        contentDescription = "金额"
+                        amountError?.let { semanticsError(it) }
+                    }
+                    .onFocusChanged {
+                        amountFocused = it.isFocused
+                        if (it.isFocused) onInputFocus()
+                    },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                textStyle = amountStyle,
+                cursorBrush = SolidColor(colors.primary),
+                singleLine = true,
+                decorationBox = { field ->
+                    Row(
+                        modifier = Modifier.heightIn(min = 64.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("¥", fontSize = 24.sp, fontWeight = FontWeight.Medium, color = actionColor)
+                        Spacer(Modifier.width(10.dp))
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (amountText.isEmpty()) {
+                                Text("0.00", style = amountStyle, color = colors.onSurfaceVariant.copy(alpha = 0.62f))
+                            }
+                            field()
+                        }
+                    }
+                }
             )
+            HorizontalDivider(
+                color = when {
+                    amountError != null -> colors.error
+                    amountFocused -> colors.primary
+                    else -> colors.outlineVariant
+                }
+            )
+            amountError?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+
+            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                EntryFieldRow(
+                    icon = Icons.Outlined.Category,
+                    label = optionLabel,
+                    modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                ) {
+                    Spacer(Modifier.weight(1f))
+                    Text(selectedOption, style = MaterialTheme.typography.bodyLarge)
+                    Icon(
+                        Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp).size(18.dp)
+                    )
+                }
+                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    options.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option) },
+                            trailingIcon = {
+                                if (option == selectedOption) {
+                                    Icon(Icons.Outlined.Check, contentDescription = "已选中", tint = colors.primary)
+                                }
+                            },
+                            onClick = {
+                                selectedOption = option
+                                expanded = false
+                            }
+                        )
+                    }
+                }
+            }
 
             if (allowDateSelection) {
-                Spacer(Modifier.height(8.dp))
-                Text("日期", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
-                        .clickable { showDatePicker = true }
-                        .padding(horizontal = 12.dp, vertical = 14.dp)
+                EntryFieldRow(
+                    icon = Icons.Outlined.DateRange,
+                    label = "日期",
+                    modifier = Modifier.clickable(onClickLabel = "选择日期") { showDatePicker = true }
                 ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.DateRange, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(selectedDateText, fontSize = 16.sp)
-                        }
-                        Icon(Icons.Default.Edit, contentDescription = "选择日期", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(selectedDateText, style = MaterialTheme.typography.bodyLarge)
+                    EntryChevron()
                 }
 
                 if (enableTimeSelection) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                selectedTime = LocalTime.now()
-                            },
-                            enabled = isToday,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = actionColor,
-                                disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                                disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            ),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text("当前时间")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                TimePickerDialog(
-                                    context,
-                                    { _, hour, minute ->
-                                        selectedTime = LocalTime.of(hour, minute)
-                                    },
-                                    selectedTime.hour,
-                                    selectedTime.minute,
-                                    true
-                                ).show()
-                            },
-                            enabled = isToday,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = actionColor,
-                                disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(
-                                width = 1.dp,
-                                color = if (isToday) actionColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-                            ),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text("选择时间")
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(
-                                1.dp,
-                                if (isToday) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                                RoundedCornerShape(4.dp)
-                            )
-                            .padding(horizontal = 12.dp, vertical = 14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    EntryFieldRow(icon = Icons.Outlined.Schedule, label = "时间") {
+                        Spacer(Modifier.weight(1f))
+                        if (isToday) {
+                            TextButton(onClick = { selectedTime = LocalTime.now() }) {
+                                Text("当前时间", style = MaterialTheme.typography.labelLarge)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clickable(onClickLabel = "选择时间") { showTimePicker = true }
+                                    .heightIn(min = 48.dp)
+                                    .padding(start = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(selectedTimeText, style = MaterialTheme.typography.bodyLarge)
+                                EntryChevron()
+                            }
+                        } else {
                             Text(
-                                text = "时间",
-                                color = if (isToday) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                                fontSize = 16.sp
-                            )
-                            Text(
-                                text = if (isToday) selectedTimeText else "$selectedTimeText（补记）",
-                                color = if (isToday) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                                fontSize = 16.sp
+                                "$selectedTimeText（补记）",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant
                             )
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = noteText,
-                onValueChange = { noteText = it },
-                label = { Text("备注（可选）") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { if (it.isFocused) onInputFocus() }
-            )
+            EntryFieldRow(icon = Icons.Outlined.EditNote, label = "备注", divider = false) {
+                BasicTextField(
+                    value = noteText,
+                    onValueChange = { noteText = it },
+                    modifier = Modifier.weight(1f)
+                        .semantics { contentDescription = "备注（可选）" }
+                        .onFocusChanged { if (it.isFocused) onInputFocus() },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        textAlign = TextAlign.End,
+                        color = colors.onSurface
+                    ),
+                    cursorBrush = SolidColor(colors.primary),
+                    maxLines = 4,
+                    decorationBox = { field ->
+                        Box(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            if (noteText.isEmpty()) {
+                                Text("选填", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            field()
+                        }
+                    }
+                )
+            }
 
             Spacer(Modifier.height(12.dp))
             Button(
@@ -295,15 +405,27 @@ fun LedgerEntryForm(
                         selectedTime = LocalTime.now()
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = actionColor),
-                shape = RoundedCornerShape(8.dp)
+                shape = MaterialTheme.shapes.small
             ) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("记一笔")
+                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("记一笔", style = MaterialTheme.typography.titleMedium)
             }
         }
+    }
+
+    if (showTimePicker) {
+        LedgerTimePickerDialog(
+            hour = selectedTime.hour,
+            minute = selectedTime.minute,
+            onDismiss = { showTimePicker = false },
+            onConfirm = { hour, minute ->
+                selectedTime = LocalTime.of(hour, minute)
+                showTimePicker = false
+            }
+        )
     }
 
     if (allowDateSelection && showDatePicker) {
@@ -332,7 +454,97 @@ fun LedgerEntryForm(
             DatePicker(state = datePickerState)
         }
     }
+}
 
+@Composable
+private fun EntryFieldRow(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    divider: Boolean = true,
+    content: @Composable RowScope.() -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Column {
+        Row(
+            modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.primary)
+            Spacer(Modifier.width(10.dp))
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+            content()
+        }
+        if (divider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 30.dp),
+                color = colors.outlineVariant.copy(alpha = 0.6f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EntryChevron() {
+    Icon(
+        Icons.Outlined.ChevronRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp).size(18.dp)
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LedgerTimePickerDialog(
+    hour: Int,
+    minute: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int, Int) -> Unit
+) {
+    val state = rememberTimePickerState(initialHour = hour, initialMinute = minute, is24Hour = true)
+    val compact = LocalConfiguration.current.screenHeightDp < 540
+    var keyboardMode by rememberSaveable { mutableStateOf(compact) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.padding(12.dp).imePadding().widthIn(max = 360.dp).fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 22.dp, end = 10.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("选择时间", style = MaterialTheme.typography.titleMedium)
+                    IconButton(onClick = { keyboardMode = !keyboardMode }) {
+                        Icon(
+                            if (keyboardMode) Icons.Outlined.Schedule else Icons.Outlined.Keyboard,
+                            contentDescription = if (keyboardMode) "切换到表盘" else "键盘输入",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                if (keyboardMode) {
+                    TimeInput(state = state)
+                } else {
+                    TimePicker(state = state, layoutType = TimePickerLayoutType.Vertical)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) { Text("取消") }
+                    TextButton(onClick = { onConfirm(state.hour, state.minute) }) { Text("确定") }
+                }
+            }
+        }
+    }
 }
 
 internal fun Long.withTimeFrom(

@@ -5,8 +5,19 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.annotation.MainThread
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class ReminderType(
     val action: String,
@@ -43,52 +54,130 @@ enum class ReminderType(
 
 data class ReminderTime(val hour: Int, val minute: Int)
 
+@MainThread
 class ReminderScheduler(context: Context) {
     private val appContext = context.applicationContext
     private val alarmManager = appContext.getSystemService(AlarmManager::class.java)
     private val preferences = ReminderPreferences(appContext)
 
-    fun syncSchedules() {
-        ReminderType.entries.forEach { type ->
-            if (preferences.isEnabled(type)) schedule(type) else cancel(type)
-        }
+    private val workManager by lazy { WorkManager.getInstance(appContext) }
+
+    fun syncSchedules(refreshBackup: Boolean = false) {
+        ReminderType.entries.forEach { schedule(it, refreshBackup) }
     }
 
-    fun schedule(type: ReminderType) {
-        val time = preferences.getTime(type)
-        val triggerAtMillis = nextReminderTimeMillis(time.hour, time.minute)
-        val operation = pendingIntent(type)
-        if (canScheduleExactAlarms()) {
-            alarmManager.setExactAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                triggerAtMillis,
-                operation
-            )
-        } else {
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                triggerAtMillis,
-                operation
-            )
+    internal fun onAlarm(type: ReminderType) {
+        // A cold start may already have handled this alarm in Application.onCreate.
+        val scheduledAt = preferences.scheduledAt(type) ?: return
+        if (scheduledAt <= System.currentTimeMillis()) schedule(type)
+    }
+
+    fun schedule(type: ReminderType, refreshBackup: Boolean = false) {
+        if (!preferences.isEnabled(type)) {
+            cancel(type)
+            return
         }
+        val pending = preferences.scheduledAt(type)
+        val plan = reminderPlan(preferences.getTime(type), pending)
+        registerAlarm(type, plan.nextAtMillis)
+        if (pending == plan.nextAtMillis && !refreshBackup) return
+
+        // Receivers, startup and the worker perform this check serially on the main thread.
+        val blocked = plan.deliverNow && !ReminderNotifications.postReminder(appContext, type)
+        if (!blocked) preferences.setScheduledAt(type, plan.nextAtMillis)
+
+        // If notifications are blocked, keep today's backup until its scheduled check.
+        val retryAt = if (blocked && pending != null) backupTimeMillis(pending) else null
+        val backupAt = retryAt?.takeIf { it > System.currentTimeMillis() }
+            ?: backupTimeMillis(plan.nextAtMillis)
+        scheduleBackup(type, backupAt)
+    }
+
+    private fun registerAlarm(type: ReminderType, triggerAtMillis: Long) {
+        val operation = checkNotNull(pendingIntent(type, PendingIntent.FLAG_UPDATE_CURRENT))
+        if (canScheduleExactAlarms()) {
+            try {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
+                return
+            } catch (_: SecurityException) {
+                // Some devices deny exact scheduling even after the permission check.
+            }
+        }
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
+    }
+
+    private fun scheduleBackup(type: ReminderType, backupAtMillis: Long) {
+        // Revoking exact-alarm access removes exact alarms without a revocation broadcast.
+        val delay = (backupAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        val request = OneTimeWorkRequestBuilder<ReminderBackupWorker>()
+            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+            .setInputData(workDataOf(REMINDER_ACTION to type.action))
+            .build()
+        workManager.enqueueUniqueWork(type.action, ExistingWorkPolicy.REPLACE, request)
     }
 
     fun canScheduleExactAlarms(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
 
     fun cancel(type: ReminderType) {
-        alarmManager.cancel(pendingIntent(type))
+        if (preferences.scheduledAt(type) != null) {
+            preferences.setScheduledAt(type, null)
+            workManager.cancelUniqueWork(type.action)
+        }
+        pendingIntent(type, PendingIntent.FLAG_NO_CREATE)?.let { alarmManager.cancel(it) }
     }
 
-    private fun pendingIntent(type: ReminderType): PendingIntent {
+    private fun pendingIntent(type: ReminderType, flags: Int): PendingIntent? {
         val intent = Intent(appContext, ReminderReceiver::class.java).setAction(type.action)
         return PendingIntent.getBroadcast(
             appContext,
             type.requestCode,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            flags or PendingIntent.FLAG_IMMUTABLE
         )
     }
+}
+
+private const val REMINDER_ACTION = "reminder_action"
+
+class ReminderBackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val type = ReminderType.fromAction(inputData.getString(REMINDER_ACTION)) ?: return Result.failure()
+        withContext(Dispatchers.Main.immediate) {
+            ReminderScheduler(applicationContext).onAlarm(type)
+        }
+        return Result.success()
+    }
+}
+
+internal data class ReminderPlan(val nextAtMillis: Long, val deliverNow: Boolean)
+
+internal fun backupTimeMillis(triggerAtMillis: Long, zoneId: ZoneId = ZoneId.systemDefault()): Long {
+    val date = Instant.ofEpochMilli(triggerAtMillis).atZone(zoneId).toLocalDate()
+    val midnight = date.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+    val latest = midnight - TimeUnit.MINUTES.toMillis(1)
+    return minOf(triggerAtMillis + TimeUnit.MINUTES.toMillis(10), latest).coerceAtLeast(triggerAtMillis)
+}
+
+internal fun reminderPlan(
+    time: ReminderTime,
+    pendingAtMillis: Long?,
+    nowMillis: Long = System.currentTimeMillis(),
+    zoneId: ZoneId = ZoneId.systemDefault()
+): ReminderPlan {
+    fun localDate(millis: Long) = Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate()
+    fun atTime(date: LocalDate) =
+        date.atTime(time.hour, time.minute).atZone(zoneId).toInstant().toEpochMilli()
+
+    val today = localDate(nowMillis)
+    val todayAt = atTime(today)
+    val tomorrowAt = atTime(today.plusDays(1))
+    // A clock rollback must not re-arm a reminder already advanced to tomorrow.
+    val nextAt = if (nowMillis >= todayAt || pendingAtMillis == tomorrowAt) tomorrowAt else todayAt
+    // After several days offline, only today's occurrence can be delivered.
+    val deliverNow = nowMillis >= todayAt && pendingAtMillis != null &&
+        pendingAtMillis <= todayAt && pendingAtMillis == atTime(localDate(pendingAtMillis))
+    return ReminderPlan(nextAt, deliverNow)
 }
 
 internal fun nextReminderTimeMillis(
@@ -96,9 +185,4 @@ internal fun nextReminderTimeMillis(
     minute: Int,
     nowMillis: Long = System.currentTimeMillis(),
     zoneId: ZoneId = ZoneId.systemDefault()
-): Long {
-    val now = Instant.ofEpochMilli(nowMillis).atZone(zoneId)
-    var candidate = now.toLocalDate().atTime(hour, minute).atZone(zoneId)
-    if (!candidate.isAfter(now)) candidate = candidate.plusDays(1)
-    return candidate.toInstant().toEpochMilli()
-}
+): Long = reminderPlan(ReminderTime(hour, minute), null, nowMillis, zoneId).nextAtMillis

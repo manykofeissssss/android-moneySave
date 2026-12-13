@@ -1,36 +1,38 @@
 package com.example.billkeeper.ui.screen
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,36 +41,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.billkeeper.data.local.entity.BillItem
-import com.example.billkeeper.data.local.entity.IncomeItem
+import com.example.billkeeper.data.model.LedgerEntry
 import com.example.billkeeper.data.model.formatCurrency
-import com.example.billkeeper.ui.theme.CATEGORY_COLORS
+import com.example.billkeeper.ui.theme.LedgerCategoryIcon
+import com.example.billkeeper.ui.theme.LedgerIcon
+import com.example.billkeeper.ui.theme.LedgerPanel
+import com.example.billkeeper.ui.theme.ledgerAmountColor
 import com.example.billkeeper.viewmodel.DailyLedgerViewModel
+import java.text.SimpleDateFormat
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Date
-import java.text.SimpleDateFormat
 import java.util.Locale
-
-private sealed interface DailyEntryItem {
-    val timestamp: Long
-
-    data class Expense(val bill: BillItem) : DailyEntryItem {
-        override val timestamp: Long = bill.date
-    }
-
-    data class Income(val income: IncomeItem) : DailyEntryItem {
-        override val timestamp: Long = income.date
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,90 +69,132 @@ fun DailyLedgerScreen(viewModel: DailyLedgerViewModel) {
     val dateFormatter = remember { DateTimeFormatter.ofPattern("yyyy年M月d日") }
     val entries = remember(uiState.bills, uiState.incomes) {
         buildList {
-            addAll(uiState.bills.map(DailyEntryItem::Expense))
-            addAll(uiState.incomes.map(DailyEntryItem::Income))
-        }.sortedByDescending { it.timestamp }
+            uiState.bills.forEach {
+                add(LedgerEntry(it.id, false, it.category, it.amountCents, it.date, it.note))
+            }
+            uiState.incomes.forEach {
+                add(LedgerEntry(it.id, true, it.source, it.amountCents, it.date, it.note))
+            }
+        }.sortedByDescending { it.date }
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(16.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                IconButton(onClick = viewModel::selectPreviousDay) {
-                    Icon(Icons.Default.ChevronLeft, contentDescription = "前一天")
-                }
-                OutlinedButton(onClick = { showDatePicker = true }) {
-                    Icon(Icons.Default.CalendarMonth, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(uiState.selectedDate.format(dateFormatter))
-                }
-                IconButton(onClick = viewModel::selectNextDay) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "后一天")
-                }
-            }
-        }
-
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                tonalElevation = 1.dp
-            ) {
+            LedgerPanel(Modifier.padding(bottom = 16.dp)) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    DailySummary("收入", uiState.totalIncomeCents, Color(0xFF2E7D32))
-                    DailySummary("支出", uiState.totalExpenseCents, Color(0xFFC62828))
-                    DailySummary(
-                        "结余",
-                        uiState.balanceCents,
-                        if (uiState.balanceCents >= 0) Color(0xFF2E7D32) else Color(0xFFC62828)
+                    IconButton(onClick = viewModel::selectPreviousDay) {
+                        Icon(Icons.Default.ChevronLeft, contentDescription = "前一天")
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(role = Role.Button, onClickLabel = "选择日期") {
+                                showDatePicker = true
+                            },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Outlined.CalendarMonth,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            uiState.selectedDate.format(dateFormatter),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    IconButton(onClick = viewModel::selectNextDay) {
+                        Icon(Icons.Default.ChevronRight, contentDescription = "后一天")
+                    }
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        "当日结余",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Text(
+                        formatCurrency(uiState.balanceCents),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ledgerAmountColor(uiState.balanceCents >= 0),
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        DailySummary("收入", uiState.totalIncomeCents, isIncome = true)
+                        VerticalDivider(Modifier.height(32.dp))
+                        DailySummary("支出", uiState.totalExpenseCents, isIncome = false)
+                    }
                 }
             }
-        }
-
-        item {
-            Text(
-                text = "共 ${uiState.entryCount} 笔记录",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp
-            )
         }
 
         if (entries.isEmpty()) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("当天暂无账单", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LedgerPanel {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        LedgerIcon(Icons.AutoMirrored.Outlined.ReceiptLong)
+                        Text(
+                            "当天暂无账单",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                 }
             }
         } else {
-            items(
-                items = entries,
-                key = {
-                    when (it) {
-                        is DailyEntryItem.Expense -> "expense-${it.bill.id}"
-                        is DailyEntryItem.Income -> "income-${it.income.id}"
-                    }
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            MaterialTheme.colorScheme.surface,
+                            RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+                        )
+                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "收支明细",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "共 ${uiState.entryCount} 笔",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
-            ) { entry ->
-                DailyEntryRow(entry)
+            }
+            itemsIndexed(
+                items = entries,
+                key = { _, entry -> entry.key }
+            ) { index, entry ->
+                LedgerEntryRow(entry, isLast = index == entries.lastIndex)
             }
         }
     }
@@ -197,78 +230,70 @@ fun DailyLedgerScreen(viewModel: DailyLedgerViewModel) {
 }
 
 @Composable
-private fun DailySummary(label: String, amountCents: Long, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(formatCurrency(amountCents), fontWeight = FontWeight.Bold, color = color)
+private fun RowScope.DailySummary(label: String, amountCents: Long, isIncome: Boolean) {
+    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            formatCurrency(amountCents),
+            color = ledgerAmountColor(isIncome),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
 @Composable
-private fun DailyEntryRow(entry: DailyEntryItem) {
-    val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val title: String
-    val note: String
-    val amount: Long
-    val amountPrefix: String
-    val color: Color
-    val icon: ImageVector?
-
-    when (entry) {
-        is DailyEntryItem.Expense -> {
-            title = entry.bill.category
-            note = entry.bill.note
-            amount = entry.bill.amountCents
-            amountPrefix = "- "
-            color = CATEGORY_COLORS[entry.bill.category] ?: Color(0xFFC62828)
-            icon = null
-        }
-        is DailyEntryItem.Income -> {
-            title = entry.income.source
-            note = entry.income.note
-            amount = entry.income.amountCents
-            amountPrefix = "+ "
-            color = Color(0xFF2E7D32)
-            icon = Icons.AutoMirrored.Filled.TrendingUp
-        }
+internal fun LedgerEntryRow(entry: LedgerEntry, isLast: Boolean, showDate: Boolean = false) {
+    val timeFormatter = remember(showDate) {
+        SimpleDateFormat(if (showDate) "yyyy-MM-dd HH:mm" else "HH:mm", Locale.getDefault())
     }
-
-    ListItem(
-        headlineContent = { Text(title, fontWeight = FontWeight.Medium) },
-        supportingContent = {
-            val timeStr = timeFormatter.format(Date(entry.timestamp))
-            val isRetroactive = isRetroactiveEntry(entry.timestamp)
-            val prefix = if (isRetroactive) "补记 · " else ""
-            
-            Text(
-                listOf(prefix + timeStr, note)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
-            )
-        },
-        leadingContent = {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(color, RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (icon != null) {
-                    Icon(icon, contentDescription = null, tint = Color.White)
-                } else {
-                    Text(title.firstOrNull()?.toString().orEmpty(), color = Color.White)
+    val title = entry.category
+    val amount = entry.amountCents
+    val note = entry.note
+    val isIncome = entry.isIncome
+    val time = timeFormatter.format(Date(entry.date))
+    val prefix = if (isRetroactiveEntry(entry.date)) "补记 · " else ""
+    val bottomRadius = if (isLast) 18.dp else 0.dp
+    Column(
+        modifier = Modifier.fillMaxWidth().background(
+            MaterialTheme.colorScheme.surface,
+            RoundedCornerShape(bottomStart = bottomRadius, bottomEnd = bottomRadius)
+        ).padding(horizontal = 16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LedgerCategoryIcon(title, isIncome)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        (if (isIncome) "+ " else "− ") + formatCurrency(amount),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ledgerAmountColor(isIncome),
+                        textAlign = TextAlign.End,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
+                Text(
+                    listOf(prefix + time, note).filter { it.isNotBlank() }.joinToString(" · "),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
-        },
-        trailingContent = {
-            Text(
-                "$amountPrefix${formatCurrency(amount)}",
-                color = if (amountPrefix.startsWith("+")) Color(0xFF2E7D32) else Color(0xFFC62828),
-                fontWeight = FontWeight.Bold
-            )
-        },
-        modifier = Modifier.fillMaxWidth()
-    )
+        }
+        if (!isLast) HorizontalDivider(Modifier.padding(start = 48.dp))
+    }
 }
 
 private fun isRetroactiveEntry(timestamp: Long): Boolean {

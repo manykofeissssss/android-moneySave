@@ -1,164 +1,111 @@
-# 小小账本
+<h1 align="center">小小账本</h1>
 
-一款使用 Kotlin 与 Jetpack Compose 开发的本地记账应用，支持收支记录、月度统计、单日查询、分类预算、周期记账、提醒设置与个性化外观。项目以 Room 作为本地数据源，通过 Repository、ViewModel 和 Flow 驱动界面更新。
+<p align="center">用手机记收支、管预算、跨月查账。无需注册，离线可用。<br>
+Android 8.0+ · Kotlin · Jetpack Compose · Room</p>
 
-## 功能概览
+<p align="center">
+  <a href="#使用指南">使用指南</a> ·
+  <a href="#运行项目">运行项目</a> ·
+  <a href="#源码导读">源码导读</a> ·
+  <a href="#测试">测试</a>
+</p>
 
-- 记录、编辑和删除支出与收入
-- 按月份查看账单、收入、支出和结余
-- 设置现有资金，并根据设置后的收支变化显示资金剩余
-- 查询指定日期的收入、支出、结余与账单明细
-- 按分类汇总支出并显示预算进度
-- 点击总览中的分类查看所选月份的支出明细、总额和笔数
-- 设置月度分类预算和超支状态
-- 创建每周或每月自动执行的周期账目
-- 删除账目后通过 Snackbar 撤销
-- 设置中午和晚间记账提醒
-- 自定义主题色、背景色和裁剪后的背景图片
-- 通过“更多功能”入口统一管理单日查询、周期记账、提醒和外观设置
-- 支持 Room 数据库版本迁移
+| 月度总览 | 跨月账单搜索 | 收支趋势 |
+| :---: | :---: | :---: |
+| ![12 月收支、资金余额和三项分类预算](imgForREADME/monthly-summary.png) | ![按日期、分类和金额筛出的七笔餐饮支出](imgForREADME/ledger-search.png) | ![近半年收支折线图和逐月结余](imgForREADME/ledger-trend.png) |
 
-## 应用截图
+<details>
+<summary>查看更多截图 · 记录收支、设置预算与单日查询</summary>
 
-| 月度总览 | 记录支出 | 录入收入 |
-| --- | --- | --- |
-| ![月度总览](imgForREADME/monthly-summary.png) | ![记录支出](imgForREADME/expense-entry.png) | ![录入收入](imgForREADME/income-entry.png) |
-| 查看当月收支、结余和分类情况 | 记录支出并管理支出明细 | 记录收入并管理收入明细 |
+| 记录支出 | 录入收入 | 分类预算 | 单日账单 · 深色模式 |
+| :---: | :---: | :---: | :---: |
+| ![输入支出金额并查看分类分布](imgForREADME/expense-entry.png) | ![录入工资并查看收入来源](imgForREADME/income-entry.png) | ![为餐饮设置每月预算](imgForREADME/category-budget.png) | ![深色模式下的当日结余与收支明细](imgForREADME/daily-ledger.png) |
 
-| 分类预算 | 更多功能 | 单日账单查询 |
-| --- | --- | --- |
-| ![分类预算](imgForREADME/category-budget.png) | ![更多功能](imgForREADME/more-features.png) | ![单日账单查询](imgForREADME/daily-ledger.png) |
-| 设置各分类的月度预算与超支状态 | 集中进入查询、周期记账、提醒和外观设置 | 按日期查看收入、支出、结余和账单明细 |
+</details>
 
-| 周期记账 | 记账提醒 | 外观设置 |
-| --- | --- | --- |
-| ![周期记账](imgForREADME/recurring-entry.png) | ![记账提醒](imgForREADME/reminder-settings.png) | ![外观设置](imgForREADME/appearance-settings.png) |
-| 创建每周或每月自动执行的账目 | 设置每日记账提醒时间 | 自定义主题色、背景色和背景图片 |
+<details>
+<summary>查看更多截图 · 更多功能、周期计划与偏好设置</summary>
 
-## 技术栈
+| 更多功能 | 周期记账 | 记账提醒 | 外观设置 |
+| :---: | :---: | :---: | :---: |
+| ![查询、账本管理和偏好设置入口](imgForREADME/more-features.png) | ![每周交通费和每月房租、工资计划](imgForREADME/recurring-entry.png) | ![启用晚间提醒和发送测试通知](imgForREADME/reminder-settings.png) | ![选择主题色、背景色或自定义图片](imgForREADME/appearance-settings.png) |
 
-- Kotlin、Coroutines、Flow、StateFlow、SharedFlow
-- Jetpack Compose、Material 3、Navigation 3、ViewModel
-- Room、Migration、DataStore Preferences
-- WorkManager、系统通知与定时提醒
-- AndroidX SplashScreen
-- Android Photo Picker 与图片裁剪
-- JUnit、Room 仪器测试
+</details>
 
-## 项目架构
+以上截图均来自 Android 模拟器，账单为虚构示例。
 
-```text
-Compose UI / Navigation 3
-    │ 用户事件与页面导航
-    ▼
-ViewModel
-    │ 业务调用与状态聚合
-    ▼
-LedgerRepository
-    │
-    ▼
-Room / DAO / Flow
+## 使用指南
 
-AppearancePreferences ── DataStore Preferences
-BackgroundPreferences ── SharedPreferences / 本地图片
-RecurringWorkScheduler ── WorkManager
-ReminderScheduler ─────── 系统通知与定时任务
-```
+### 记一笔，看看这个月还剩多少
 
-主要目录：
+- **记今天的账**　点击「支出总览」底部的「快速记一笔」，选择支出或收入，填写金额和分类，备注可选。
+- **补记或修改**　在「记录支出」或「录入收入」中选择日期补记，也可以编辑、删除已有记录。误删后可在底部提示中撤销。
+- **看分类明细**　在首页顶部切换月份，点击「分类汇总」中的某一类，查看该月的支出总额、笔数和逐笔明细。
+- **沿用上月预算**　在首页选好月份，点击「分类预算 → 沿用上月预算」。例如，1 月已设餐饮预算，12 月有餐饮和交通两项预算，沿用后只会新增交通预算。
 
-```text
-app/src/main/java/com/example/billkeeper/
-├── background/    # 周期任务、背景与外观设置
-├── data/          # Entity、DAO、Database、Repository 和数据模型
-├── domain/        # 周期账目等领域规则
-├── notification/  # 通知、提醒计划与广播接收器
-├── ui/            # Compose 页面、Navigation 3、组件和主题
-└── viewmodel/     # UI 状态、Flow 组合与用户操作
-```
+**本月结余**只计算所选月份的收入减去支出。**资金剩余**从「更多功能 → 现有资金」中保存的金额开始，随之后的收支变化更新。
 
-## 核心实现
+### 跨月查账与看趋势
 
-### Navigation 3 与更多功能
+点击首页右上角的四宫格，打开「更多功能」。
 
-应用使用 Navigation 3 的 `NavDisplay`、`rememberNavBackStack` 和类型安全目的地管理页面。主页通过“更多功能”进入二级页面，再分别进入单日账单查询、周期记账、记账提醒、外观设置和现有资金页面，顶部返回按钮与系统返回手势共用同一返回栈。
+| 入口 | 用法 |
+| --- | --- |
+| 账单搜索 | 默认查询全部月份。输入备注、分类或收入来源，也可以组合筛选收支类型、分类、起止日期和金额范围。结果按时间倒序排列，分别汇总收入与支出。 |
+| 单日账单查询 | 选定日期，或用左右箭头切换前后一天，查看当天的收支、结余和明细。 |
+| 收支趋势 | 切换近半年或近一年，点选折线图上的月份或下方明细行查看金额。区间包含当前自然月，没有记录的月份按零计算。 |
 
-### 单日账单查询
+上图的搜索示例选了「支出 → 餐饮」，开始日期设为 11 月 1 日，每笔金额限定在 25 至 150 元之间。横跨两个月，共找到 **7 笔，合计 538.70 元**。在搜索框输入“聚餐”，还能从中筛出备注包含这个词的记录。
 
-用户可以选择日期或切换前后一天，查看当天收入、支出、结余和按时间倒序排列的收支明细。查询使用本地时区中“当天零点至次日零点”的左闭右开区间，能够正确处理夏令时和日期边界。
+### 周期记账、提醒与外观
 
-### 月度查询与状态聚合
+- **周期记账** 适合房租、工资等固定收支。可以指定每周或每月的执行日和时间。若选择每月 31 日，遇到没有 31 日的月份会按当月最后一天执行。
+- **记账提醒** 提供两个独立开关，默认关闭，预设时间为 12:00 和 22:00。开启后可以分别修改时间。系统延迟投递时，已到期的提醒可在当天补发，过了本地零点就跳过前一天的提醒。
+- **外观设置** 支持自定义主题色、纯色背景和裁剪背景图片。深色模式跟随系统，使用独立的深色配色。
 
-月份变化后，ViewModel 使用 `flatMapLatest` 取消旧月份查询并订阅新时间范围。查询采用“本月第一天至下月第一天”的左闭右开区间，避免月底、闰年和最后一毫秒的边界错误。账单、收入、分类汇总和上月支出通过 `combine` 聚合为统一的 `MonthlyUiState`。
-
-### 分类预算
-
-预算按年份、月份和分类保存。ViewModel 将预算 Flow 与分类支出 Flow 组合，计算已支出金额、剩余金额、使用比例和超支状态，数据库数据改变后界面自动刷新。
-
-### 周期记账
-
-周期账目支持每周和每月规则。WorkManager 负责后台检查到期任务，数据库事务负责生成账目并更新下次执行时间，避免任务只完成一半。时间计算逻辑可通过固定 `Clock` 进行稳定测试。
-
-### 删除撤销
-
-删除成功后，ViewModel 通过 `SharedFlow` 发送一次性 Snackbar 事件并暂存被删除对象。用户点击撤销后重新写入 Room，相关 Flow 发出新数据并驱动列表恢复。
-
-### 数据库迁移
-
-项目使用显式 Room Migration 升级数据库结构，保留已有用户数据，并通过仪器测试验证旧版本数据库能够正确迁移到新版本。
-
-## 测试
-
-JVM 单元测试位于 `app/src/test/`，覆盖：
-
-- 金额模型和表单校验
-- 月份范围与时区转换
-- 单日查询的本地午夜与夏令时边界
-- 周期日期规则
-- 提醒调度规则
-
-Android 仪器测试位于 `app/src/androidTest/`，覆盖：
-
-- Room 数据库迁移
-- 周期账目事务执行
-
-运行 JVM 单元测试：
-
-```powershell
-.\gradlew.bat testDebugUnitTest
-```
-
-连接模拟器或真机后运行仪器测试：
-
-```powershell
-.\gradlew.bat connectedDebugAndroidTest
-```
+> 提醒没收到时，先到「更多功能 → 记账提醒」点击「发送测试通知」，检查通知能否显示。若页面提示「尚未允许准点提醒」，可点「去允许」打开系统设置。测试通知成功后，定时提醒仍可能受系统后台调度影响。
 
 ## 运行项目
 
-环境要求：
+最低运行版本为 **Android 8.0（API 26）**。开发环境使用 JDK 17 和 Android SDK 36.1，仓库内的 Gradle Wrapper 使用 Gradle 8.13。
 
-- Android Studio
-- JDK 17
-- Android SDK 36.1（`compileSdk 36`、`compileSdkMinor 1`）
-- 最低 Android 版本：Android 8.0（API 26）
-
-使用 Android Studio 打开项目根目录，完成 Gradle Sync 后运行 `app` 配置。也可以在项目根目录执行：
-
-```powershell
-.\gradlew.bat assembleDebug
+```sh
+git clone https://github.com/manykofeissssss/android-moneySave.git
+cd android-moneySave
 ```
 
-生成的 Debug APK 位于：
+用 Android Studio 打开项目根目录，完成 Gradle Sync 后，选择模拟器或真机运行 `app`。也可以在根目录用命令行构建调试版。
 
-```text
-app/build/outputs/apk/debug/app-debug.apk
-```
+| 任务 | Windows PowerShell | macOS / Linux |
+| --- | --- | --- |
+| 构建 Debug APK | `.\gradlew.bat :app:assembleDebug` | `sh ./gradlew :app:assembleDebug` |
+| 安装到已连接的设备 | `.\gradlew.bat :app:installDebug` | `sh ./gradlew :app:installDebug` |
+
+构建产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
+
+## 源码导读
+
+界面使用 Jetpack Compose、Material 3 和 Navigation 3。以首页切换月份为例，[LedgerViewModel](app/src/main/java/com/example/billkeeper/viewmodel/LedgerViewModel.kt) 用 `flatMapLatest` 切换到新月份的 Room 查询，再用 `combine` 汇总收支明细和分类统计。界面订阅这些状态，账单变化后自动刷新。
+
+| 想了解的问题 | 实现与源码 |
+| --- | --- |
+| 账单搜索如何合并两张表？ | [LedgerQueryDao](app/src/main/java/com/example/billkeeper/data/local/dao/LedgerQueryDao.kt) 用 `UNION ALL` 合并收支，保留两张表中主键相同的记录。金额以整数分存储，筛选上下限都包含在内。 |
+| 月份和日期边界如何处理？ | [LedgerInsightsViewModel](app/src/main/java/com/example/billkeeper/viewmodel/LedgerInsightsViewModel.kt) 按设备本地时区划分月份。搜索的结束边界取结束日期的次日零点，不包含该时刻。 |
+| 怎样避免重复沿用预算？ | [LedgerRepository](app/src/main/java/com/example/billkeeper/data/repository/LedgerRepository.kt) 在事务内读取上月预算，[MonthlyBudgetDao](app/src/main/java/com/example/billkeeper/data/local/dao/MonthlyBudgetDao.kt) 插入时忽略年月和分类相同的记录。 |
+| 后台任务如何执行？ | [周期任务](app/src/main/java/com/example/billkeeper/background/RecurringEntryWorker.kt) 通过 WorkManager 检查到期计划。[提醒调度](app/src/main/java/com/example/billkeeper/notification/ReminderScheduler.kt) 使用 AlarmManager 安排通知，并用 WorkManager 做延迟检查。 |
+| 新页面从哪里接入？ | [AppDestination](app/src/main/java/com/example/billkeeper/ui/navigation/AppDestination.kt) 定义导航目的地，[BillKeeperNavigation](app/src/main/java/com/example/billkeeper/ui/navigation/BillKeeperNavigation.kt) 管理返回栈和页面入口。[AppTheme](app/src/main/java/com/example/billkeeper/ui/theme/AppTheme.kt) 统一配色、字体与形状。 |
+| 数据存在哪里？ | 账单保存在本地 [Room 数据库](app/src/main/java/com/example/billkeeper/data/local/db/AppDatabase.kt) 中，版本升级使用显式迁移。[外观设置](app/src/main/java/com/example/billkeeper/background/BackgroundPreferences.kt) 使用 DataStore 保存主题和背景偏好，背景图片单独保存在本地。 |
+
+## 测试
+
+| 测试 | 覆盖内容 | 运行命令（PowerShell） |
+| --- | --- | --- |
+| [JVM 单元测试](app/src/test/java/com/example/billkeeper) | 金额精度、筛选校验、跨年趋势、本地日期与夏令时边界、周期规则和提醒补发 | `.\gradlew.bat :app:testDebugUnitTest` |
+| [Android 仪器测试](app/src/androidTest/java/com/example/billkeeper) | Room 数据库迁移、跨表查询、收支统计、预算并发沿用和周期记账事务 | `.\gradlew.bat :app:connectedDebugAndroidTest` |
+
+仪器测试需要连接模拟器或真机。macOS 和 Linux 下将命令中的 `.\gradlew.bat` 换成 `sh ./gradlew`。
 
 ## 后续计划
 
-1. 新增应用内版本检查与更新提示
-2. 将数据仓库拆分为接口和不同实现
-   - `LedgerRepository`：接口
-   - `RoomLedgerRepository`：Room 真实实现
-   - `FakeLedgerRepository`：测试实现
+- 增加应用内版本检查和更新提示。
+- 将 `LedgerRepository` 拆分为接口、Room 实现和测试用的 `FakeLedgerRepository`。

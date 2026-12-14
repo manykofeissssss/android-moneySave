@@ -4,6 +4,8 @@
 Android 8.0+ · Kotlin · Jetpack Compose · Room</p>
 
 <p align="center">
+  <a href="https://github.com/manykofeissssss/android-moneySave/releases/latest/download/app-release.apk"><strong>下载最新版 APK</strong></a> ·
+  <a href="https://github.com/manykofeissssss/android-moneySave/releases">更新记录</a> ·
   <a href="#使用指南">使用指南</a> ·
   <a href="#运行项目">运行项目</a> ·
   <a href="#源码导读">源码导读</a> ·
@@ -36,6 +38,17 @@ Android 8.0+ · Kotlin · Jetpack Compose · Room</p>
 
 ## 使用指南
 
+### 安装与更新
+
+**正在使用 v2.00 或更早的正式版？** 请先[下载最新版 APK](https://github.com/manykofeissssss/android-moneySave/releases/latest/download/app-release.apk)，在手机上打开安装包，按系统提示覆盖安装。无需卸载原应用。
+
+从 v2.10 开始，进入首页时，小小账本会向 GitHub 查询最新正式版。发现新版后，弹窗会显示版本号、更新内容和安装包大小。
+
+- 点「下载新版」，系统会直接下载 APK。下载完成后，从系统下载列表中打开安装包，确认安装。
+- 点「稍后再说」即可继续记账。更新弹窗显示后的 7 天内不再提醒，即使期间有新版发布。满 7 天后，下次进入首页会再检查最新版本。
+
+版本检查只请求公开的发行信息，不上传账单。网络不可用时，仍可正常记账。
+
 ### 记一笔，看看这个月还剩多少
 
 - **记今天的账**　点击「支出总览」底部的「快速记一笔」，选择支出或收入，填写金额和分类，备注可选。
@@ -63,7 +76,11 @@ Android 8.0+ · Kotlin · Jetpack Compose · Room</p>
 - **记账提醒** 提供两个独立开关，默认关闭，预设时间为 12:00 和 22:00。开启后可以分别修改时间。系统延迟投递时，已到期的提醒可在当天补发，过了本地零点就跳过前一天的提醒。
 - **外观设置** 支持自定义主题色、纯色背景和裁剪背景图片。深色模式跟随系统，使用独立的深色配色。
 
-> 提醒没收到时，先到「更多功能 → 记账提醒」点击「发送测试通知」，检查通知能否显示。若页面提示「尚未允许准点提醒」，可点「去允许」打开系统设置。测试通知成功后，定时提醒仍可能受系统后台调度影响。
+首次进入「更多功能 → 记账提醒」时，可以选择「查看指南」，也可以随时从页面底部打开「提醒设置指南」。
+
+- **只有通知栏有提醒**　点指南中的「提醒设置」，检查「每日记账提醒」的悬浮通知或横幅开关。
+- **清后台后收不到提醒**　按指南检查准点提醒权限、自启动和省电策略。若应用被强行停止，请重新打开一次。
+- **验证设置**　「发送测试通知」可以检查通知能否显示。要验证定时提醒，可把时间临时设为两分钟后，划掉应用并在桌面等待。
 
 ## 运行项目
 
@@ -92,6 +109,7 @@ cd android-moneySave
 | 账单搜索如何合并两张表？ | [LedgerQueryDao](app/src/main/java/com/example/billkeeper/data/local/dao/LedgerQueryDao.kt) 用 `UNION ALL` 合并收支，保留两张表中主键相同的记录。金额以整数分存储，筛选上下限都包含在内。 |
 | 月份和日期边界如何处理？ | [LedgerInsightsViewModel](app/src/main/java/com/example/billkeeper/viewmodel/LedgerInsightsViewModel.kt) 按设备本地时区划分月份。搜索的结束边界取结束日期的次日零点，不包含该时刻。 |
 | 怎样避免重复沿用预算？ | [LedgerRepository](app/src/main/java/com/example/billkeeper/data/repository/LedgerRepository.kt) 在事务内读取上月预算，[MonthlyBudgetDao](app/src/main/java/com/example/billkeeper/data/local/dao/MonthlyBudgetDao.kt) 插入时忽略年月和分类相同的记录。 |
+| 如何检查和下载新版本？ | [版本检查](app/src/main/java/com/example/billkeeper/data/repository/AppUpdateRepository.kt) 按数字分段比较发布标签和本地版本，筛选本仓库的 APK。[更新提示](app/src/main/java/com/example/billkeeper/viewmodel/AppUpdateViewModel.kt) 记录弹窗时间，[下载逻辑](app/src/main/java/com/example/billkeeper/data/repository/UpdateDownload.kt) 将安装包交给系统下载管理器。 |
 | 后台任务如何执行？ | [周期任务](app/src/main/java/com/example/billkeeper/background/RecurringEntryWorker.kt) 通过 WorkManager 检查到期计划。[提醒调度](app/src/main/java/com/example/billkeeper/notification/ReminderScheduler.kt) 使用 AlarmManager 安排通知，并用 WorkManager 做延迟检查。 |
 | 新页面从哪里接入？ | [AppDestination](app/src/main/java/com/example/billkeeper/ui/navigation/AppDestination.kt) 定义导航目的地，[BillKeeperNavigation](app/src/main/java/com/example/billkeeper/ui/navigation/BillKeeperNavigation.kt) 管理返回栈和页面入口。[AppTheme](app/src/main/java/com/example/billkeeper/ui/theme/AppTheme.kt) 统一配色、字体与形状。 |
 | 数据存在哪里？ | 账单保存在本地 [Room 数据库](app/src/main/java/com/example/billkeeper/data/local/db/AppDatabase.kt) 中，版本升级使用显式迁移。[外观设置](app/src/main/java/com/example/billkeeper/background/BackgroundPreferences.kt) 使用 DataStore 保存主题和背景偏好，背景图片单独保存在本地。 |
@@ -100,12 +118,11 @@ cd android-moneySave
 
 | 测试 | 覆盖内容 | 运行命令（PowerShell） |
 | --- | --- | --- |
-| [JVM 单元测试](app/src/test/java/com/example/billkeeper) | 金额精度、筛选校验、跨年趋势、本地日期与夏令时边界、周期规则和提醒补发 | `.\gradlew.bat :app:testDebugUnitTest` |
+| [JVM 单元测试](app/src/test/java/com/example/billkeeper) | 金额精度、筛选校验、跨年趋势、本地日期与夏令时边界、周期规则、提醒补发、版本比较和安装包筛选 | `.\gradlew.bat :app:testDebugUnitTest` |
 | [Android 仪器测试](app/src/androidTest/java/com/example/billkeeper) | Room 数据库迁移、跨表查询、收支统计、预算并发沿用和周期记账事务 | `.\gradlew.bat :app:connectedDebugAndroidTest` |
 
 仪器测试需要连接模拟器或真机。macOS 和 Linux 下将命令中的 `.\gradlew.bat` 换成 `sh ./gradlew`。
 
 ## 后续计划
 
-- 增加应用内版本检查和更新提示。
 - 将 `LedgerRepository` 拆分为接口、Room 实现和测试用的 `FakeLedgerRepository`。

@@ -8,6 +8,10 @@ class ReminderPreferences(context: Context) {
         Context.MODE_PRIVATE
     )
 
+    var guidePromptShown: Boolean
+        get() = preferences.getBoolean(KEY_GUIDE_PROMPT_SHOWN, false)
+        set(value) = preferences.edit().putBoolean(KEY_GUIDE_PROMPT_SHOWN, value).apply()
+
     var middayEnabled: Boolean
         get() = preferences.getBoolean(KEY_MIDDAY_ENABLED, false)
         set(value) = preferences.edit().putBoolean(KEY_MIDDAY_ENABLED, value).apply()
@@ -61,6 +65,7 @@ class ReminderPreferences(context: Context) {
 
     companion object {
         private const val PREFERENCES_NAME = "reminder_preferences"
+        private const val KEY_GUIDE_PROMPT_SHOWN = "guide_prompt_shown"
         private const val KEY_MIDDAY_ENABLED = "midday_enabled"
         private const val KEY_EVENING_ENABLED = "evening_enabled"
         private const val KEY_MIDDAY_HOUR = "midday_hour"

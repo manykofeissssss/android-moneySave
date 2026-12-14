@@ -157,6 +157,11 @@ fun HomeScreen(
         }
     }
 
+    AppUpdatePrompt(
+        canShowDialog = pagerState.currentPage == 0 && !quickEntry && billToEdit == null && incomeToEdit == null,
+        snackbarHostState = snackbarHostState
+    )
+
     if (quickEntry) QuickEntrySheet(vm) { quickEntry = false }
 
     billToEdit?.let { bill ->

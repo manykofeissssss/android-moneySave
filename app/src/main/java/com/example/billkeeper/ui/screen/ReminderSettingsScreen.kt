@@ -1,6 +1,7 @@
 package com.example.billkeeper.ui.screen
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -21,21 +22,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,6 +69,8 @@ import com.example.billkeeper.ui.shared.LedgerTimePickerDialog
 import com.example.billkeeper.ui.theme.LedgerPanel
 import java.util.Locale
 
+private enum class GuideView { PROMPT, DOCUMENT }
+
 @Composable
 fun ReminderSettingsScreen() {
     val context = LocalContext.current
@@ -73,6 +84,10 @@ fun ReminderSettingsScreen() {
     var permissionGranted by remember { mutableStateOf(canPostNotifications(context)) }
     var exactAlarmGranted by remember { mutableStateOf(scheduler.canScheduleExactAlarms()) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    var guide by rememberSaveable {
+        mutableStateOf(if (preferences.guidePromptShown) null else GuideView.PROMPT)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -106,10 +121,63 @@ fun ReminderSettingsScreen() {
         }
     }
 
+    fun openSettings(intent: Intent) {
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            val packageUri = Uri.parse("package:${context.packageName}")
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
+        }
+    }
+
     fun openNotificationSettings() {
-        val settingsIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        context.startActivity(settingsIntent)
+        openSettings(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        )
+    }
+
+    fun openAlarmSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val packageUri = Uri.parse("package:${context.packageName}")
+            openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri))
+        }
+    }
+
+    when (guide) {
+        GuideView.PROMPT -> {
+            LaunchedEffect(Unit) { preferences.guidePromptShown = true }
+            AlertDialog(
+                onDismissRequest = { guide = null },
+                containerColor = MaterialTheme.colorScheme.surface,
+                title = { Text("怎样准时收到提醒？") },
+                text = {
+                    Text(
+                        "有些手机需要额外设置，才能在清后台后收到提醒、在桌面看到横幅。" +
+                            "现在查看指南，或稍后从本页底部打开「提醒设置指南」。"
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { guide = GuideView.DOCUMENT }) { Text("查看指南") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { guide = null }) { Text("暂时跳过") }
+                }
+            )
+        }
+        GuideView.DOCUMENT -> ReminderGuideSheet(
+            onOpenNotifications = ::openNotificationSettings,
+            onOpenAlarms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ::openAlarmSettings else null,
+            onOpenChannel = {
+                openSettings(
+                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, ReminderNotifications.CHANNEL_ID)
+                )
+            },
+            onDismiss = { guide = null }
+        )
+        null -> Unit
     }
 
     var editingTime by remember { mutableStateOf<ReminderType?>(null) }
@@ -200,12 +268,7 @@ fun ReminderSettingsScreen() {
                         icon = Icons.Outlined.Schedule,
                         label = "尚未允许准点提醒",
                         action = "去允许",
-                        onClick = {
-                            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                data = Uri.parse("package:${context.packageName}")
-                            }
-                            context.startActivity(intent)
-                        }
+                        onClick = ::openAlarmSettings
                     )
                 }
             }
@@ -253,6 +316,112 @@ fun ReminderSettingsScreen() {
                 )
             }
         }
+
+        LedgerPanel {
+            FeatureRow(
+                title = "提醒设置指南",
+                description = "设置准点提醒和桌面横幅，排查清后台后漏发",
+                icon = Icons.Outlined.Info,
+                onClick = { guide = GuideView.DOCUMENT }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReminderGuideSheet(
+    onOpenNotifications: () -> Unit,
+    onOpenAlarms: (() -> Unit)?,
+    onOpenChannel: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "提醒设置指南",
+                modifier = Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleLarge
+            )
+            TextButton(onClick = onDismiss) { Text("完成") }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            GuideStep(
+                title = "1  设置时间并允许通知",
+                body = "点「提醒一」或「提醒二」下方的时间，选好时间后打开右侧开关。" +
+                    "系统询问时选择「允许」。也可以在通知设置中为小小账本开启「每日记账提醒」。",
+                action = "通知设置",
+                onClick = onOpenNotifications
+            )
+            GuideStep(
+                title = "2  设置准点提醒",
+                body = "在 Android 12 及以上版本中，打开系统的「闹钟和提醒」，为小小账本开启对应权限，" +
+                    "减少提醒延迟。Android 11 及以下版本可跳过这一步。",
+                action = "闹钟设置",
+                onClick = onOpenAlarms
+            )
+            GuideStep(
+                title = "3  在桌面显示横幅",
+                body = "在「每日记账提醒」中开启「悬浮通知」或「在屏幕上弹出」。" +
+                    "如果提醒只出现在通知栏，请检查应用的悬浮通知总开关和系统勿扰模式。",
+                action = "提醒设置",
+                onClick = onOpenChannel
+            )
+            GuideStep(
+                title = "4  排查清后台后漏发",
+                body = "如果划掉应用后收不到提醒，可在系统设置中搜索「自启动」。有此选项时，" +
+                    "允许小小账本后台自启动，并检查省电策略是否限制了后台运行。" +
+                    "如果应用被强行停止，请重新打开小小账本，恢复定时提醒。"
+            )
+            GuideStep(
+                title = "5  验证提醒",
+                body = "点「发送测试通知」检查通知能否显示。要验证定时提醒，可将一条提醒设为两分钟后，" +
+                    "打开开关，从最近任务中划掉小小账本，在解锁的桌面等待。测试后记得恢复原来的时间和开关。"
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuideStep(
+    title: String,
+    body: String,
+    action: String = "",
+    onClick: (() -> Unit)? = null
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title,
+                modifier = Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (onClick != null) {
+                TextButton(onClick = onClick) { Text(action) }
+            }
+        }
+        Text(
+            body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

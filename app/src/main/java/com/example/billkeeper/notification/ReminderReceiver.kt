@@ -24,9 +24,9 @@ object ReminderNotifications {
         val channel = NotificationChannel(
             CHANNEL_ID,
             "每日记账提醒",
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "每天两次可自定义时间的记账提醒"
+            description = "每天可设置两次记账提醒，允许横幅通知时可在屏幕顶部显示"
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
@@ -54,7 +54,7 @@ object ReminderNotifications {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(message)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(contentIntent)
             .setAutoCancel(true)

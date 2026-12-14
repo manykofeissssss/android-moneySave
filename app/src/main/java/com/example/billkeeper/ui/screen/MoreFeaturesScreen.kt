@@ -126,7 +126,7 @@ private fun FeatureDivider() {
 }
 
 @Composable
-private fun FeatureRow(
+internal fun FeatureRow(
     title: String,
     description: String,
     icon: ImageVector,

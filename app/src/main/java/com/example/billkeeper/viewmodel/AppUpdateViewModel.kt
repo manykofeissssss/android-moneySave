@@ -13,8 +13,35 @@ import com.example.billkeeper.data.repository.AppUpdate
 import com.example.billkeeper.data.repository.AppUpdateRepository
 import com.example.billkeeper.data.repository.DownloadResult
 import com.example.billkeeper.data.repository.downloadUpdate
+import com.example.billkeeper.data.repository.isNewerVersion
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+internal enum class UpdateFrequency {
+    OFF, WEEKLY_PER_VERSION, STRICT_WEEKLY;
+
+    private fun withinWeek(lastShownAt: Long, now: Long): Boolean =
+        lastShownAt > 0L && now - lastShownAt in 0L until TimeUnit.DAYS.toMillis(7)
+
+    fun shouldCheck(lastShownAt: Long, now: Long): Boolean = when (this) {
+        OFF -> false
+        WEEKLY_PER_VERSION -> true
+        STRICT_WEEKLY -> !withinWeek(lastShownAt, now)
+    }
+
+    fun shouldPrompt(tag: String, lastTag: String?, lastShownAt: Long, now: Long): Boolean {
+        if (this == OFF) return false
+        if (!withinWeek(lastShownAt, now)) return true
+        // Older installs stored only the timestamp. Preserve that interval if the tag is unknown.
+        return this == WEEKLY_PER_VERSION && lastTag != null && isNewerVersion(tag, lastTag)
+    }
+
+    companion object {
+        fun fromPreference(value: String?): UpdateFrequency =
+            entries.firstOrNull { it.name == value } ?: STRICT_WEEKLY
+    }
+}
 
 internal class AppUpdateViewModel(application: Application) : AndroidViewModel(application) {
     var update by mutableStateOf<AppUpdate?>(null)
@@ -25,34 +52,49 @@ internal class AppUpdateViewModel(application: Application) : AndroidViewModel(a
         private set
 
     private val preferences = application.getSharedPreferences("app_updates", Context.MODE_PRIVATE)
+    private val lastShownAt get() = preferences.getLong(LAST_PROMPT_AT, 0L)
     private var lastCheckAt: Long? = null
+    private var checkJob: Job? = null
 
-    private fun promptedThisWeek(now: Long = System.currentTimeMillis()): Boolean {
-        val lastShown = preferences.getLong(LAST_PROMPT_AT, 0L)
-        return lastShown > 0 && now - lastShown in 0L until TimeUnit.DAYS.toMillis(7)
+    var frequency by mutableStateOf(
+        UpdateFrequency.fromPreference(preferences.getString(PROMPT_FREQUENCY, null))
+    )
+        private set
+
+    fun selectFrequency(value: UpdateFrequency) {
+        if (frequency == value) return
+        checkJob?.cancel()
+        lastCheckAt = null
+        update = null
+        frequency = value
+        preferences.edit().putString(PROMPT_FREQUENCY, value.name).apply()
     }
+
+    private fun canPrompt(release: AppUpdate, now: Long = System.currentTimeMillis()) =
+        frequency.shouldPrompt(release.tag, preferences.getString(LAST_PROMPT_TAG, null), lastShownAt, now)
 
     fun onPromptShown(release: AppUpdate) {
         val now = System.currentTimeMillis()
-        if (update !== release || promptedThisWeek(now)) return
-        preferences.edit().putLong(LAST_PROMPT_AT, now).apply()
+        if (update !== release || !canPrompt(release, now)) return
+        preferences.edit()
+            .putLong(LAST_PROMPT_AT, now)
+            .putString(LAST_PROMPT_TAG, release.tag)
+            .apply()
     }
 
     fun checkOnStart() {
         if (submitting) return
-        if (promptedThisWeek()) {
-            update = null
-            return
-        }
+        update = update?.takeIf { canPrompt(it) }
+        if (!frequency.shouldCheck(lastShownAt, System.currentTimeMillis())) return
 
-        // Throttle requests separately from the seven-day interval between visible prompts.
+        // A new version may be eligible even when the last prompt was less than a week ago.
         val now = SystemClock.elapsedRealtime()
         if (lastCheckAt?.let { now - it < TimeUnit.MINUTES.toMillis(15) } == true) return
         lastCheckAt = now
         update = null
-        viewModelScope.launch {
+        checkJob = viewModelScope.launch {
             val release = AppUpdateRepository.check(BuildConfig.VERSION_NAME)
-            if (!promptedThisWeek()) update = release
+            update = release?.takeIf { canPrompt(it) }
         }
     }
 
@@ -80,6 +122,8 @@ internal class AppUpdateViewModel(application: Application) : AndroidViewModel(a
     }
 
     private companion object {
+        const val PROMPT_FREQUENCY = "prompt_frequency"
         const val LAST_PROMPT_AT = "last_prompt_at"
+        const val LAST_PROMPT_TAG = "last_prompt_tag"
     }
 }

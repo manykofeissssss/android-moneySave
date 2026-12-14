@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.example.billkeeper.data.local.db.AppDatabase
 import com.example.billkeeper.data.local.entity.BillItem
 import com.example.billkeeper.data.local.entity.CurrentFunds
+import com.example.billkeeper.data.local.entity.DailyReport
 import com.example.billkeeper.data.local.entity.IncomeItem
 import com.example.billkeeper.data.local.entity.MonthlyBudget
 import com.example.billkeeper.data.local.entity.RecurringEntry
@@ -11,8 +12,13 @@ import com.example.billkeeper.data.model.CategorySummary
 import com.example.billkeeper.data.model.DatedAmount
 import com.example.billkeeper.data.model.LedgerEntry
 import com.example.billkeeper.domain.recurring.RecurringEntryType
+import com.example.billkeeper.domain.report.ReportOptions
+import com.example.billkeeper.domain.report.ReportWindow
+import com.example.billkeeper.domain.report.buildDailyReport
 import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 
 class LedgerRepository(private val db: AppDatabase) {
     val allBills: Flow<List<BillItem>> = db.billDao().getAll()
@@ -35,6 +41,35 @@ class LedgerRepository(private val db: AppDatabase) {
 
     fun amountsBetween(startMs: Long, endExclusiveMs: Long): Flow<List<DatedAmount>> =
         db.ledgerQueryDao().amountsBetween(startMs, endExclusiveMs)
+
+    fun observeDailyReports(): Flow<List<DailyReport>> = db.dailyReportDao().observeAll()
+
+    fun observeDailyReport(date: String): Flow<DailyReport?> = db.dailyReportDao().observeByDate(date)
+
+    suspend fun getOrCreateDailyReport(
+        date: LocalDate,
+        options: ReportOptions,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): DailyReport? = db.withTransaction {
+        val reports = db.dailyReportDao()
+        // Retries must use the original document, even after bills or preferences change.
+        reports.getByDate(date.toString())?.let { return@withTransaction it }
+        if (!options.anyEnabled) return@withTransaction null
+
+        val window = ReportWindow(date, zoneId)
+        val bills = db.billDao().getBillsSnapshot(window.dayStart, window.endExclusive)
+        if (bills.isEmpty()) return@withTransaction null
+        val budgets = if (options.showBudget) {
+            db.monthlyBudgetDao().getByMonth(date.year, date.monthValue)
+        } else emptyList()
+        val monthToDate = if (budgets.isNotEmpty()) {
+            db.billDao().getCategoryTotalsSnapshot(window.monthStart, window.endExclusive)
+        } else emptyList()
+
+        val report = buildDailyReport(date, options, bills, budgets, monthToDate) ?: return@withTransaction null
+        reports.insert(report)
+        report
+    }
 
     suspend fun saveCurrentFunds(amountCents: Long) = db.withTransaction {
         db.currentFundsDao().save(

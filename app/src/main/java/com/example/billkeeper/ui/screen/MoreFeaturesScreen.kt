@@ -15,10 +15,12 @@ import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +41,10 @@ fun MoreFeaturesScreen(
     onOpenDailyLedger: () -> Unit,
     onOpenRecurringEntries: () -> Unit,
     onOpenReminderSettings: () -> Unit,
+    onOpenDailyReport: () -> Unit,
     onOpenAppearanceSettings: () -> Unit,
+    updateFrequencyLabel: String,
+    onOpenUpdateSettings: () -> Unit,
     onOpenCurrentFunds: () -> Unit
 ) {
     Column(
@@ -98,10 +103,24 @@ fun MoreFeaturesScreen(
             )
             FeatureDivider()
             FeatureRow(
+                title = "每日简报",
+                description = "设置昨日支出简报，查看往日报告",
+                icon = Icons.Outlined.Description,
+                onClick = onOpenDailyReport
+            )
+            FeatureDivider()
+            FeatureRow(
                 title = "外观设置",
                 description = "自定义主题色与背景",
                 icon = Icons.Outlined.Palette,
                 onClick = onOpenAppearanceSettings
+            )
+            FeatureDivider()
+            FeatureRow(
+                title = "版本更新",
+                description = updateFrequencyLabel,
+                icon = Icons.Outlined.SystemUpdate,
+                onClick = onOpenUpdateSettings
             )
         }
     }

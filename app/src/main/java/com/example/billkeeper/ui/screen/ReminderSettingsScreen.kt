@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -79,8 +80,12 @@ fun ReminderSettingsScreen() {
     val scheduler = remember { ReminderScheduler(context) }
     var middayEnabled by remember { mutableStateOf(preferences.middayEnabled) }
     var eveningEnabled by remember { mutableStateOf(preferences.eveningEnabled) }
-    var middayTime by remember { mutableStateOf(preferences.getTime(ReminderType.MIDDAY)) }
-    var eveningTime by remember { mutableStateOf(preferences.getTime(ReminderType.EVENING)) }
+    val times = remember {
+        mutableStateMapOf(
+            ReminderType.MIDDAY to preferences.getTime(ReminderType.MIDDAY),
+            ReminderType.EVENING to preferences.getTime(ReminderType.EVENING)
+        )
+    }
     var permissionGranted by remember { mutableStateOf(canPostNotifications(context)) }
     var exactAlarmGranted by remember { mutableStateOf(scheduler.canScheduleExactAlarms()) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -182,10 +187,7 @@ fun ReminderSettingsScreen() {
 
     var editingTime by remember { mutableStateOf<ReminderType?>(null) }
     editingTime?.let { type ->
-        val current = when (type) {
-            ReminderType.MIDDAY -> middayTime
-            ReminderType.EVENING -> eveningTime
-        }
+        val current = times.getValue(type)
         LedgerTimePickerDialog(
             hour = current.hour,
             minute = current.minute,
@@ -193,10 +195,7 @@ fun ReminderSettingsScreen() {
             onConfirm = { hour, minute ->
                 val updated = ReminderTime(hour, minute)
                 preferences.setTime(type, hour, minute)
-                when (type) {
-                    ReminderType.MIDDAY -> middayTime = updated
-                    ReminderType.EVENING -> eveningTime = updated
-                }
+                times[type] = updated
                 if (preferences.isEnabled(type)) scheduler.schedule(type)
                 statusMessage = "${type.displayName}已改为 ${formatReminderTime(updated)}"
                 editingTime = null
@@ -214,7 +213,7 @@ fun ReminderSettingsScreen() {
         LedgerPanel {
             ReminderToggleRow(
                 title = ReminderType.MIDDAY.displayName,
-                time = middayTime,
+                time = times.getValue(ReminderType.MIDDAY),
                 checked = middayEnabled,
                 onTimeClick = { editingTime = ReminderType.MIDDAY },
                 onCheckedChange = { enabled ->
@@ -234,7 +233,7 @@ fun ReminderSettingsScreen() {
             )
             ReminderToggleRow(
                 title = ReminderType.EVENING.displayName,
-                time = eveningTime,
+                time = times.getValue(ReminderType.EVENING),
                 checked = eveningEnabled,
                 onTimeClick = { editingTime = ReminderType.EVENING },
                 onCheckedChange = { enabled ->
@@ -426,7 +425,7 @@ private fun GuideStep(
 }
 
 @Composable
-private fun PermissionRow(
+internal fun PermissionRow(
     icon: ImageVector,
     label: String,
     action: String,
@@ -444,7 +443,7 @@ private fun PermissionRow(
 }
 
 @Composable
-private fun ReminderToggleRow(
+internal fun ReminderToggleRow(
     title: String,
     time: ReminderTime,
     checked: Boolean,
@@ -497,6 +496,7 @@ private val ReminderType.displayName: String
     get() = when (this) {
         ReminderType.MIDDAY -> "提醒一"
         ReminderType.EVENING -> "提醒二"
+        ReminderType.DAILY_REPORT -> "每日简报"
     }
 
 private fun formatReminderTime(time: ReminderTime): String =

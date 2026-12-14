@@ -1,10 +1,16 @@
 package com.example.billkeeper.data.repository
 
+import com.example.billkeeper.viewmodel.UpdateFrequency
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AppUpdateTest {
+    private val now = 1_800_000_000_000L
+    private val week = TimeUnit.DAYS.toMillis(7)
     private val downloads = "https://github.com/manykofeissssss/android-moneySave/releases/download"
 
     private fun asset(
@@ -26,6 +32,58 @@ class AppUpdateTest {
         {"tag_name":"$tag","draft":$draft,"prerelease":$prerelease,
          "body":"  更新提醒  ","assets":[$assets],"id":123}
     """.trimIndent()
+
+    @Test
+    fun disabledSkipsChecksAndRejectsLateResponses() {
+        val off = UpdateFrequency.OFF
+        assertFalse(off.shouldCheck(0L, now))
+        assertFalse(off.shouldPrompt("v3.0", "v2.10", now - week, now))
+        assertFalse(off.shouldPrompt("v3.0", null, 0L, now))
+    }
+
+    @Test
+    fun weeklyPerVersionAllowsOnlyAnActualUpgradeToRestartTheWeek() {
+        val mode = UpdateFrequency.WEEKLY_PER_VERSION
+        assertTrue(mode.shouldCheck(now, now + 1))
+        assertTrue(mode.shouldPrompt("v2.10", "v2.9", now, now + 1))
+        val secondShownAt = now + 1
+        for (tag in listOf("2.10", "v2.10.0", "v2.9")) {
+            assertFalse(mode.shouldPrompt(tag, "v2.10", secondShownAt, now + week))
+        }
+        assertTrue(mode.shouldPrompt("v2.10", "v2.10", secondShownAt, secondShownAt + week))
+        assertTrue(mode.shouldPrompt("v2.10.1", "v2.10", secondShownAt, now + 2))
+    }
+
+    @Test
+    fun strictWeekStartsAtActualPromptAndNeverResetsForNewVersion() {
+        val mode = UpdateFrequency.STRICT_WEEKLY
+        assertTrue(mode.shouldCheck(0L, now))
+        assertTrue(mode.shouldPrompt("v2.10", null, 0L, now))
+        assertFalse(mode.shouldCheck(now, now + week - 1))
+        assertFalse(mode.shouldPrompt("v3.0", "v2.10", now, now + week - 1))
+        assertTrue(mode.shouldCheck(now, now + week))
+        assertTrue(mode.shouldPrompt("v3.0", "v2.10", now, now + week))
+    }
+
+    @Test
+    fun priorInstallAndUnknownPreferencesRetainTheOldWeeklyLimit() {
+        assertEquals(UpdateFrequency.STRICT_WEEKLY, UpdateFrequency.fromPreference(null))
+        assertEquals(UpdateFrequency.STRICT_WEEKLY, UpdateFrequency.fromPreference("obsolete"))
+        for (mode in UpdateFrequency.entries) {
+            assertEquals(mode, UpdateFrequency.fromPreference(mode.name))
+            assertFalse(mode.shouldPrompt("v3.0", null, now, now + 1))
+        }
+    }
+
+    @Test
+    fun changingModeUsesTheSameLastPrompt() {
+        val tag = "v2.10"
+        val next = "v2.11"
+        assertFalse(UpdateFrequency.OFF.shouldPrompt(next, tag, now, now + 1))
+        assertFalse(UpdateFrequency.STRICT_WEEKLY.shouldPrompt(next, tag, now, now + 2))
+        assertFalse(UpdateFrequency.WEEKLY_PER_VERSION.shouldPrompt(tag, tag, now, now + 3))
+        assertTrue(UpdateFrequency.WEEKLY_PER_VERSION.shouldPrompt(next, tag, now, now + 4))
+    }
 
     @Test
     fun newerRelease_selectsOfficialApkAndReturnsDisplayDetails() {

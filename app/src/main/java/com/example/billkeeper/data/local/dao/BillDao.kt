@@ -46,4 +46,16 @@ interface BillDao {
 
     @Query("SELECT category, SUM(amountCents) AS totalCents FROM bills WHERE date >= :startMs AND date < :endMs GROUP BY category ORDER BY totalCents DESC, category ASC")
     fun getCategorySummaryByMonth(startMs: Long, endMs: Long): Flow<List<CategorySummary>>
+
+    @Query("SELECT * FROM bills WHERE date >= :startMs AND date < :endExclusiveMs")
+    suspend fun getBillsSnapshot(startMs: Long, endExclusiveMs: Long): List<BillItem>
+
+    @Query(
+        """
+        SELECT category, SUM(amountCents) AS totalCents FROM bills
+        WHERE date >= :startMs AND date < :endExclusiveMs
+        GROUP BY category
+        """
+    )
+    suspend fun getCategoryTotalsSnapshot(startMs: Long, endExclusiveMs: Long): List<CategorySummary>
 }

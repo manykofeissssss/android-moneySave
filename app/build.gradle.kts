@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.billkeeper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "2.10"
+        versionCode = 6
+        versionName = "2.20"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -1,6 +1,7 @@
 package com.example.billkeeper.notification
 
 import android.content.Context
+import com.example.billkeeper.domain.report.ReportOptions
 
 class ReminderPreferences(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(
@@ -20,6 +21,28 @@ class ReminderPreferences(context: Context) {
         get() = preferences.getBoolean(KEY_EVENING_ENABLED, false)
         set(value) = preferences.edit().putBoolean(KEY_EVENING_ENABLED, value).apply()
 
+    var reportEnabled: Boolean
+        get() = preferences.getBoolean("report_enabled", false)
+        set(value) = preferences.edit().putBoolean("report_enabled", value).apply()
+
+    var reportOptions: ReportOptions
+        get() = ReportOptions(
+            showTotal = preferences.getBoolean("report_total", true),
+            showTop = preferences.getBoolean("report_top", true),
+            showBudget = preferences.getBoolean("report_budget", true)
+        )
+        set(value) {
+            preferences.edit()
+                .putBoolean("report_total", value.showTotal)
+                .putBoolean("report_top", value.showTop)
+                .putBoolean("report_budget", value.showBudget)
+                .apply()
+        }
+
+    internal var lastCompletedReport: String?
+        get() = preferences.getString("report_completed_date", null)
+        set(value) = preferences.edit().putString("report_completed_date", value).apply()
+
     private val middayHour: Int
         get() = preferences.getInt(KEY_MIDDAY_HOUR, ReminderType.MIDDAY.defaultHour)
 
@@ -35,11 +58,16 @@ class ReminderPreferences(context: Context) {
     fun isEnabled(type: ReminderType): Boolean = when (type) {
         ReminderType.MIDDAY -> middayEnabled
         ReminderType.EVENING -> eveningEnabled
+        ReminderType.DAILY_REPORT -> reportEnabled && reportOptions.anyEnabled
     }
 
     fun getTime(type: ReminderType): ReminderTime = when (type) {
         ReminderType.MIDDAY -> ReminderTime(middayHour, middayMinute)
         ReminderType.EVENING -> ReminderTime(eveningHour, eveningMinute)
+        ReminderType.DAILY_REPORT -> ReminderTime(
+            preferences.getInt("report_hour", type.defaultHour),
+            preferences.getInt("report_minute", type.defaultMinute)
+        )
     }
 
     fun setTime(type: ReminderType, hour: Int, minute: Int) {
@@ -48,6 +76,7 @@ class ReminderPreferences(context: Context) {
         when (type) {
             ReminderType.MIDDAY -> editor.putInt(KEY_MIDDAY_HOUR, hour).putInt(KEY_MIDDAY_MINUTE, minute)
             ReminderType.EVENING -> editor.putInt(KEY_EVENING_HOUR, hour).putInt(KEY_EVENING_MINUTE, minute)
+            ReminderType.DAILY_REPORT -> editor.putInt("report_hour", hour).putInt("report_minute", minute)
         }
         editor.apply()
     }

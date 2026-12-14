@@ -19,6 +19,7 @@ import com.example.billkeeper.viewmodel.LedgerViewModelFactory
 import com.example.billkeeper.viewmodel.calculateRemainingFunds
 import com.example.billkeeper.domain.recurring.RecurringEntryType
 import com.example.billkeeper.domain.recurring.RecurringFrequency
+import com.example.billkeeper.domain.report.ReportOptions
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -28,6 +29,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -220,7 +222,8 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_2_3,
                 AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5,
-                AppDatabase.MIGRATION_5_6
+                AppDatabase.MIGRATION_5_6,
+                AppDatabase.MIGRATION_6_7
             )
             .build()
 
@@ -257,7 +260,8 @@ class AppDatabaseMigrationTest {
                 AppDatabase.MIGRATION_2_3,
                 AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5,
-                AppDatabase.MIGRATION_5_6
+                AppDatabase.MIGRATION_5_6,
+                AppDatabase.MIGRATION_6_7
             )
             .build()
 
@@ -294,7 +298,12 @@ class AppDatabaseMigrationTest {
         createVersionThreeDatabase()
 
         val database = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
+            .addMigrations(
+                AppDatabase.MIGRATION_3_4,
+                AppDatabase.MIGRATION_4_5,
+                AppDatabase.MIGRATION_5_6,
+                AppDatabase.MIGRATION_6_7
+            )
             .build()
         val recurringEntry = RecurringEntry(
             id = 11,
@@ -342,7 +351,7 @@ class AppDatabaseMigrationTest {
         createVersionFourDatabase()
 
         val database = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
+            .addMigrations(AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7)
             .build()
 
         try {
@@ -353,6 +362,65 @@ class AppDatabaseMigrationTest {
             assertEquals(0, entry.executionMinute)
             assertEquals("鎴跨", entry.categoryOrSource)
             assertEquals(250000, entry.amountCents)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun migrationFromVersionSix_archivesOneImmutableReportPerDate() = runBlocking<Unit> {
+        createVersionFourDatabase()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null, SQLiteDatabase.OPEN_READWRITE)
+            .use { db ->
+                db.execSQL("ALTER TABLE recurring_entries ADD COLUMN executionHour INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE recurring_entries ADD COLUMN executionMinute INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE current_funds (
+                        id INTEGER NOT NULL PRIMARY KEY, amountCents INTEGER NOT NULL,
+                        incomeSnapshotCents INTEGER NOT NULL, expenseSnapshotCents INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("INSERT INTO current_funds VALUES (1, 15000, 500000, 1235)")
+                db.version = 6
+            }
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
+            .addMigrations(AppDatabase.MIGRATION_6_7)
+            .build()
+        try {
+            val repo = LedgerRepository(database)
+            assertEquals(15_000L, repo.currentFunds.first()?.amountCents)
+            assertEquals("午饭", repo.getBillById(7)?.note)
+            assertEquals(0, repo.observeDailyReports().first().size)
+            val date = LocalDate.of(2026, 12, 31)
+            val zone = ZoneId.of("Asia/Shanghai")
+            fun midnight(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            val options = ReportOptions()
+            val nextDay = date.plusDays(1)
+            val last = BillItem(9, "交通", 500, midnight(nextDay) - 1, "回家")
+            repo.upsertBudget(MonthlyBudget(2026, 12, "交通", 1_000))
+            repo.insertBill(BillItem(8, "交通", 800, midnight(date.withDayOfMonth(1))))
+            repo.insertBill(last)
+            repo.insertBill(BillItem(10, "交通", 1_500, midnight(nextDay)))
+            assertNull(repo.getOrCreateDailyReport(date.minusDays(1), options, zone))
+
+            val first = async { repo.getOrCreateDailyReport(date, options, zone) }
+            val retry = async { repo.getOrCreateDailyReport(date, options, zone) }
+            val saved = requireNotNull(first.await())
+            assertEquals(saved, retry.await())
+            assertEquals(500L, saved.totalCents)
+            assertEquals("回家 ¥5.00", saved.topExpenses)
+            assertEquals("交通超出 ¥3.00", saved.budgetAlerts)
+
+            repo.updateBill(last.copy(note = "补改", amountCents = 50L))
+            repo.deleteBudget(2026, 12, "交通")
+            assertEquals(saved, repo.getOrCreateDailyReport(date, options.copy(showTop = false), zone))
+            assertEquals(saved, repo.observeDailyReport(date.toString()).first())
+            val january = requireNotNull(repo.getOrCreateDailyReport(nextDay, options, zone))
+            assertEquals(1_500L, january.totalCents)
+            assertEquals("", january.budgetAlerts)
+            assertEquals(listOf(january, saved), repo.observeDailyReports().first())
         } finally {
             database.close()
         }

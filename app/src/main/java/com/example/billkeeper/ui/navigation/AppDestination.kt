@@ -27,7 +27,19 @@ data object RecurringEntriesDestination : AppDestination
 data object ReminderSettingsDestination : AppDestination
 
 @Serializable
+data object DailyReportSettingsDestination : AppDestination
+
+@Serializable
+data object DailyReportHistoryDestination : AppDestination
+
+@Serializable
+data class DailyReportDocumentDestination(val date: String) : AppDestination
+
+@Serializable
 data object AppearanceSettingsDestination : AppDestination
+
+@Serializable
+data object AppUpdateSettingsDestination : AppDestination
 
 @Serializable
 data object CurrentFundsDestination : AppDestination

@@ -3,33 +3,116 @@ package com.example.billkeeper.ui.screen
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.billkeeper.BuildConfig
 import com.example.billkeeper.data.repository.DownloadResult
+import com.example.billkeeper.ui.theme.LedgerPanel
 import com.example.billkeeper.viewmodel.AppUpdateViewModel
+import com.example.billkeeper.viewmodel.UpdateFrequency
+
+@Composable
+internal fun AppUpdateSettingsScreen(
+    frequency: UpdateFrequency,
+    onSelect: (UpdateFrequency) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "更新提示频率",
+                modifier = Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                "当前版本 v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        LedgerPanel(Modifier.selectableGroup()) {
+            UpdateFrequency.entries.forEachIndexed { index, option ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 18.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                }
+                val selected = option == frequency
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(option) })
+                        .padding(horizontal = 18.dp, vertical = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            option.label,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            when (option) {
+                                UpdateFrequency.OFF -> "打开应用时不再自动检查更新，也不会弹出提示。"
+                                UpdateFrequency.WEEKLY_PER_VERSION -> "同一版本 7 天内最多提示一次。发现更高版本可以提前提示，并重新计算 7 天。"
+                                UpdateFrequency.STRICT_WEEKLY -> "两次提示至少间隔 7 天，期间发布新版本也不会提前提醒。"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    RadioButton(selected = selected, onClick = null)
+                }
+            }
+        }
+    }
+}
+
+internal val UpdateFrequency.label: String
+    get() = when (this) {
+        UpdateFrequency.OFF -> "不接收更新提示"
+        UpdateFrequency.WEEKLY_PER_VERSION -> "同一版本每周一次"
+        UpdateFrequency.STRICT_WEEKLY -> "严格每周一次"
+    }
 
 @Composable
 internal fun AppUpdatePrompt(
     canShowDialog: Boolean,
     snackbarHostState: SnackbarHostState,
-    vm: AppUpdateViewModel = viewModel()
+    vm: AppUpdateViewModel
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.checkOnStart() }
 

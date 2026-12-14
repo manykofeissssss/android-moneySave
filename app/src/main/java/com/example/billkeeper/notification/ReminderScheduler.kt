@@ -9,6 +9,7 @@ import androidx.annotation.MainThread
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -45,6 +46,15 @@ enum class ReminderType(
         defaultMinute = 0,
         title = "记账提醒二",
         message = "回顾一下今天，别忘了补全账目。"
+    ),
+    DAILY_REPORT(
+        action = "com.example.billkeeper.action.DAILY_REPORT",
+        requestCode = 800,
+        notificationId = 800,
+        defaultHour = 8,
+        defaultMinute = 0,
+        title = "每日简报",
+        message = ""
     );
 
     companion object {
@@ -78,19 +88,38 @@ class ReminderScheduler(context: Context) {
             return
         }
         val pending = preferences.scheduledAt(type)
-        val plan = reminderPlan(preferences.getTime(type), pending)
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        val plan = reminderPlan(preferences.getTime(type), pending, now, zone)
         registerAlarm(type, plan.nextAtMillis)
         if (pending == plan.nextAtMillis && !refreshBackup) return
 
         // Receivers, startup and the worker perform this check serially on the main thread.
-        val blocked = plan.deliverNow && !ReminderNotifications.postReminder(appContext, type)
-        if (!blocked) preferences.setScheduledAt(type, plan.nextAtMillis)
+        val keepPending = when {
+            !plan.deliverNow -> false
+            type == ReminderType.DAILY_REPORT -> {
+                val date = dueReportDate(plan, preferences.lastCompletedReport, now, zone)
+                if (date != null) enqueueReport(date)
+                date != null
+            }
+            else -> !ReminderNotifications.postReminder(appContext, type)
+        }
+        if (!keepPending) preferences.setScheduledAt(type, plan.nextAtMillis)
 
-        // If notifications are blocked, keep today's backup until its scheduled check.
-        val retryAt = if (blocked && pending != null) backupTimeMillis(pending) else null
+        // Keep today's fallback while a report is being built or notifications are blocked.
+        val retryAt = if (keepPending && pending != null) backupTimeMillis(pending, zone) else null
         val backupAt = retryAt?.takeIf { it > System.currentTimeMillis() }
             ?: backupTimeMillis(plan.nextAtMillis)
         scheduleBackup(type, backupAt)
+    }
+
+    private fun enqueueReport(date: LocalDate) {
+        val request = OneTimeWorkRequestBuilder<DailyReportWorker>()
+            .setInputData(workDataOf(REPORT_DATE to date.toString()))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            request.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        }
+        workManager.enqueueUniqueWork("daily-report-$date", ExistingWorkPolicy.KEEP, request.build())
     }
 
     private fun registerAlarm(type: ReminderType, triggerAtMillis: Long) {

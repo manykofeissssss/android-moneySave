@@ -48,13 +48,15 @@ import com.example.billkeeper.ui.shared.BottomSummaryItem
 import com.example.billkeeper.ui.shared.EditBillDialog
 import com.example.billkeeper.ui.shared.EditIncomeDialog
 import com.example.billkeeper.ui.theme.ledgerAmountColor
+import com.example.billkeeper.viewmodel.AppUpdateViewModel
 import com.example.billkeeper.viewmodel.LedgerViewModel
 import java.time.YearMonth
 import kotlinx.coroutines.launch
 
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     vm: LedgerViewModel,
+    updateViewModel: AppUpdateViewModel,
     snackbarHostState: SnackbarHostState,
     onOpenMoreFeatures: () -> Unit,
     onOpenCategoryExpenses: (String) -> Unit
@@ -158,6 +160,7 @@ fun HomeScreen(
     }
 
     AppUpdatePrompt(
+        vm = updateViewModel,
         canShowDialog = pagerState.currentPage == 0 && !quickEntry && billToEdit == null && incomeToEdit == null,
         snackbarHostState = snackbarHostState
     )

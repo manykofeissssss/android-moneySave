@@ -19,6 +19,7 @@ import com.example.billkeeper.background.BackgroundPreferences
 import com.example.billkeeper.ui.background.AppBackground
 import com.example.billkeeper.ui.navigation.BillKeeperNavigation
 import com.example.billkeeper.viewmodel.DailyLedgerViewModel
+import com.example.billkeeper.viewmodel.DailyReportViewModel
 import com.example.billkeeper.viewmodel.LedgerInsightsViewModel
 import com.example.billkeeper.viewmodel.LedgerViewModel
 import com.example.billkeeper.viewmodel.RecurringEntryViewModel
@@ -28,6 +29,7 @@ fun BillKeeperApp(
     vm: LedgerViewModel,
     recurringVm: RecurringEntryViewModel,
     dailyLedgerVm: DailyLedgerViewModel,
+    reportVm: DailyReportViewModel,
     insightsVm: LedgerInsightsViewModel,
     appearanceSettings: AppearanceSettings,
     appearancePreferences: AppearancePreferences,
@@ -68,6 +70,7 @@ fun BillKeeperApp(
             ledgerViewModel = vm,
             recurringEntryViewModel = recurringVm,
             dailyLedgerViewModel = dailyLedgerVm,
+            reportViewModel = reportVm,
             insightsViewModel = insightsVm,
             appearanceSettings = appearanceSettings,
             appearancePreferences = appearancePreferences,

@@ -7,12 +7,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.billkeeper.data.local.dao.BillDao
 import com.example.billkeeper.data.local.dao.CurrentFundsDao
+import com.example.billkeeper.data.local.dao.DailyReportDao
 import com.example.billkeeper.data.local.dao.IncomeDao
 import com.example.billkeeper.data.local.dao.LedgerQueryDao
 import com.example.billkeeper.data.local.dao.MonthlyBudgetDao
 import com.example.billkeeper.data.local.dao.RecurringEntryDao
 import com.example.billkeeper.data.local.entity.BillItem
 import com.example.billkeeper.data.local.entity.CurrentFunds
+import com.example.billkeeper.data.local.entity.DailyReport
 import com.example.billkeeper.data.local.entity.IncomeItem
 import com.example.billkeeper.data.local.entity.MonthlyBudget
 import com.example.billkeeper.data.local.entity.RecurringEntry
@@ -21,17 +23,19 @@ import com.example.billkeeper.data.local.entity.RecurringEntry
     entities = [
         BillItem::class,
         CurrentFunds::class,
+        DailyReport::class,
         IncomeItem::class,
         MonthlyBudget::class,
         RecurringEntry::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(RecurringEntryConverters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun billDao(): BillDao
     abstract fun currentFundsDao(): CurrentFundsDao
+    abstract fun dailyReportDao(): DailyReportDao
     abstract fun incomeDao(): IncomeDao
     abstract fun ledgerQueryDao(): LedgerQueryDao
     abstract fun monthlyBudgetDao(): MonthlyBudgetDao
@@ -152,6 +156,22 @@ abstract class AppDatabase : RoomDatabase() {
                         amountCents INTEGER NOT NULL,
                         incomeSnapshotCents INTEGER NOT NULL,
                         expenseSnapshotCents INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS daily_reports (
+                        date TEXT NOT NULL PRIMARY KEY,
+                        createdAt INTEGER NOT NULL,
+                        totalCents INTEGER,
+                        topExpenses TEXT NOT NULL,
+                        budgetAlerts TEXT NOT NULL
                     )
                     """.trimIndent()
                 )

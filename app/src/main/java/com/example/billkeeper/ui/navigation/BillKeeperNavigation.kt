@@ -19,8 +19,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
@@ -28,7 +33,11 @@ import com.example.billkeeper.background.AppearancePreferences
 import com.example.billkeeper.background.AppearanceSettings
 import com.example.billkeeper.background.BackgroundPreferences
 import com.example.billkeeper.ui.background.BackgroundSettingsScreen
+import com.example.billkeeper.ui.screen.AppUpdateSettingsScreen
 import com.example.billkeeper.ui.screen.DailyLedgerScreen
+import com.example.billkeeper.ui.screen.DailyReportSettingsScreen
+import com.example.billkeeper.ui.screen.DailyReportHistoryScreen
+import com.example.billkeeper.ui.screen.DailyReportDocumentScreen
 import com.example.billkeeper.ui.screen.HomeScreen
 import com.example.billkeeper.ui.screen.LedgerSearchScreen
 import com.example.billkeeper.ui.screen.LedgerTrendScreen
@@ -37,7 +46,10 @@ import com.example.billkeeper.ui.screen.CategoryExpensesScreen
 import com.example.billkeeper.ui.screen.MoreFeaturesScreen
 import com.example.billkeeper.ui.screen.RecurringEntryScreen
 import com.example.billkeeper.ui.screen.ReminderSettingsScreen
+import com.example.billkeeper.ui.screen.label
+import com.example.billkeeper.viewmodel.AppUpdateViewModel
 import com.example.billkeeper.viewmodel.DailyLedgerViewModel
+import com.example.billkeeper.viewmodel.DailyReportViewModel
 import com.example.billkeeper.viewmodel.LedgerInsightsViewModel
 import com.example.billkeeper.viewmodel.LedgerViewModel
 import com.example.billkeeper.viewmodel.RecurringEntryViewModel
@@ -48,6 +60,7 @@ fun BillKeeperNavigation(
     ledgerViewModel: LedgerViewModel,
     recurringEntryViewModel: RecurringEntryViewModel,
     dailyLedgerViewModel: DailyLedgerViewModel,
+    reportViewModel: DailyReportViewModel,
     insightsViewModel: LedgerInsightsViewModel,
     appearanceSettings: AppearanceSettings,
     appearancePreferences: AppearancePreferences,
@@ -57,8 +70,17 @@ fun BillKeeperNavigation(
     onBackgroundChanged: () -> Unit
 ) {
     val backStack = rememberNavBackStack(HomeDestination)
+    val updateViewModel: AppUpdateViewModel = viewModel()
     val scope = rememberCoroutineScope()
     val navigateBack = { if (backStack.size > 1) backStack.removeLastOrNull() }
+
+    reportViewModel.requestedDate?.let { date ->
+        LaunchedEffect(date) {
+            val document = DailyReportDocumentDestination(date)
+            if (backStack.lastOrNull() != document) backStack.add(document)
+            reportViewModel.requestedDate = null
+        }
+    }
 
     NavDisplay(
         backStack = backStack,
@@ -68,6 +90,7 @@ fun BillKeeperNavigation(
             entry<HomeDestination> {
                 HomeScreen(
                     vm = ledgerViewModel,
+                    updateViewModel = updateViewModel,
                     snackbarHostState = snackbarHostState,
                     onOpenMoreFeatures = { backStack.add(MoreFeaturesDestination) },
                     onOpenCategoryExpenses = { category ->
@@ -93,7 +116,10 @@ fun BillKeeperNavigation(
                         onOpenDailyLedger = { backStack.add(DailyLedgerDestination) },
                         onOpenRecurringEntries = { backStack.add(RecurringEntriesDestination) },
                         onOpenReminderSettings = { backStack.add(ReminderSettingsDestination) },
+                        onOpenDailyReport = { backStack.add(DailyReportSettingsDestination) },
                         onOpenAppearanceSettings = { backStack.add(AppearanceSettingsDestination) },
+                        updateFrequencyLabel = updateViewModel.frequency.label,
+                        onOpenUpdateSettings = { backStack.add(AppUpdateSettingsDestination) },
                         onOpenCurrentFunds = { backStack.add(CurrentFundsDestination) }
                     )
                 }
@@ -141,6 +167,38 @@ fun BillKeeperNavigation(
                     snackbarHostState = snackbarHostState
                 ) {
                     ReminderSettingsScreen()
+                }
+            }
+            entry<DailyReportSettingsDestination> {
+                FeaturePageScaffold("每日简报", navigateBack, snackbarHostState) {
+                    DailyReportSettingsScreen(
+                        onOpenHistory = { backStack.add(DailyReportHistoryDestination) }
+                    )
+                }
+            }
+            entry<DailyReportHistoryDestination> {
+                FeaturePageScaffold("往日报告", navigateBack, snackbarHostState, "返回每日简报") {
+                    val reports by reportViewModel.reports.collectAsStateWithLifecycle(initialValue = null)
+                    reports?.let { loaded ->
+                        DailyReportHistoryScreen(loaded) { date ->
+                            backStack.add(DailyReportDocumentDestination(date))
+                        }
+                    }
+                }
+            }
+            entry<DailyReportDocumentDestination> { destination ->
+                FeaturePageScaffold("简报详情", navigateBack, snackbarHostState, "返回上一页") {
+                    val document = remember(destination.date) { reportViewModel.document(destination.date) }
+                    val result by document.collectAsStateWithLifecycle(initialValue = null)
+                    result?.let { DailyReportDocumentScreen(it.report) }
+                }
+            }
+            entry<AppUpdateSettingsDestination> {
+                FeaturePageScaffold("版本更新", navigateBack, snackbarHostState) {
+                    AppUpdateSettingsScreen(
+                        frequency = updateViewModel.frequency,
+                        onSelect = updateViewModel::selectFrequency
+                    )
                 }
             }
             entry<AppearanceSettingsDestination> {

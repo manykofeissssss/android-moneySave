@@ -45,7 +45,7 @@ private fun versionParts(value: String): List<Int>? {
     return value.trimStart('v', 'V').split('.').map { it.toIntOrNull() ?: return null }
 }
 
-private fun isNewerVersion(tag: String, installedVersion: String): Boolean {
+internal fun isNewerVersion(tag: String, installedVersion: String): Boolean {
     val latest = versionParts(tag) ?: return false
     val current = versionParts(installedVersion) ?: return false
     for (index in 0 until maxOf(latest.size, current.size)) {

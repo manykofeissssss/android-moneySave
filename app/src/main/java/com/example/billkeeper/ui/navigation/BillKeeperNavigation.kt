@@ -190,7 +190,7 @@ fun BillKeeperNavigation(
                 FeaturePageScaffold("简报详情", navigateBack, snackbarHostState, "返回上一页") {
                     val document = remember(destination.date) { reportViewModel.document(destination.date) }
                     val result by document.collectAsStateWithLifecycle(initialValue = null)
-                    result?.let { DailyReportDocumentScreen(it.report) }
+                    result?.let { DailyReportDocumentScreen(it.report, it.aiReport) }
                 }
             }
             entry<AppUpdateSettingsDestination> {

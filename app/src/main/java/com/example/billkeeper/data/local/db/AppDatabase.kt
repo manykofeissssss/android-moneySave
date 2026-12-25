@@ -1,6 +1,8 @@
 package com.example.billkeeper.data.local.db
 
 import androidx.room.Database
+import com.example.billkeeper.data.local.dao.AiDailyReportDao
+import com.example.billkeeper.data.local.entity.AiDailyReport
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
@@ -24,11 +26,12 @@ import com.example.billkeeper.data.local.entity.RecurringEntry
         BillItem::class,
         CurrentFunds::class,
         DailyReport::class,
+        AiDailyReport::class,
         IncomeItem::class,
         MonthlyBudget::class,
         RecurringEntry::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 @TypeConverters(RecurringEntryConverters::class)
@@ -36,12 +39,30 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun billDao(): BillDao
     abstract fun currentFundsDao(): CurrentFundsDao
     abstract fun dailyReportDao(): DailyReportDao
+    abstract fun aiDailyReportDao(): AiDailyReportDao
     abstract fun incomeDao(): IncomeDao
     abstract fun ledgerQueryDao(): LedgerQueryDao
     abstract fun monthlyBudgetDao(): MonthlyBudgetDao
     abstract fun recurringEntryDao(): RecurringEntryDao
 
     companion object {
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS ai_daily_reports (
+                        date TEXT NOT NULL PRIMARY KEY,
+                        input TEXT NOT NULL,
+                        optionsMask INTEGER NOT NULL,
+                        includesNotes INTEGER NOT NULL,
+                        content TEXT,
+                        model TEXT NOT NULL,
+                        promptVersion TEXT NOT NULL,
+                        generatedAt INTEGER NOT NULL,
+                        attemptedAt INTEGER NOT NULL
+                    )
+                """.trimIndent())
+            }
+        }
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(

@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.billkeeper.data.local.entity.DailyReport
+import com.example.billkeeper.data.local.entity.AiDailyReport
 import com.example.billkeeper.data.model.formatCurrency
 import com.example.billkeeper.ui.theme.LedgerIcon
 import com.example.billkeeper.ui.theme.LedgerPanel
@@ -66,7 +67,7 @@ internal fun DailyReportHistoryScreen(reports: List<DailyReport>, onOpenReport: 
 }
 
 @Composable
-internal fun DailyReportDocumentScreen(report: DailyReport?) {
+internal fun DailyReportDocumentScreen(report: DailyReport?, aiReport: AiDailyReport? = null) {
     if (report == null) {
         ReportPlaceholder("未找到这份简报", "请返回往日报告查看已保存的简报。")
         return
@@ -91,6 +92,18 @@ internal fun DailyReportDocumentScreen(report: DailyReport?) {
                     )
                 }
 
+                aiReport?.content?.let { text ->
+                    DocumentHeading("AI 每日简报")
+                    Text(text, style = MaterialTheme.typography.bodyLarge)
+                    val aiTime = Instant.ofEpochMilli(aiReport.generatedAt).atZone(ZoneId.systemDefault()).format(createdAtFormat)
+                    Text("由 ${aiReport.model} 生成于 $aiTime · ${aiReport.promptVersion} · AI 内容请结合账单核对",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (aiReport != null && aiReport.content == null) {
+                    DocumentHeading("AI 每日简报")
+                    Text("AI 正文尚未生成，当前显示本地简报。可在设置页手动预览。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 report.totalCents?.let { total ->
                     DocumentHeading("当日总支出")
                     Text(

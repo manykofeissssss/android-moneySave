@@ -104,7 +104,7 @@ fun MoreFeaturesScreen(
             FeatureDivider()
             FeatureRow(
                 title = "每日简报",
-                description = "设置昨日支出简报，查看往日报告",
+                description = "设置本地或 AI 简报，预览与回看报告",
                 icon = Icons.Outlined.Description,
                 onClick = onOpenDailyReport
             )

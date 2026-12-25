@@ -2,6 +2,11 @@ package com.example.billkeeper.notification
 
 import android.content.Context
 import android.database.sqlite.SQLiteException
+import com.example.billkeeper.data.repository.AiPreferences
+import com.example.billkeeper.data.repository.AiSummaryClient
+import com.example.billkeeper.domain.report.AI_PROMPT_VERSION
+import com.example.billkeeper.domain.report.reportOptionsMask
+import kotlinx.coroutines.CancellationException
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.billkeeper.BillKeeperApplication
@@ -57,16 +62,36 @@ class DailyReportWorker(context: Context, params: WorkerParameters) : CoroutineW
         val zone = ZoneId.systemDefault()
         val date = dueDate(zone)?.takeIf { it.toString() == expectedDate } ?: return Result.success()
         val repository = (applicationContext as BillKeeperApplication).repository
+        val aiPreferences = AiPreferences(applicationContext)
+        val aiConfig = aiPreferences.config()
+        val options = preferences.reportOptions
         val report = try {
-            repository.getOrCreateDailyReport(date, preferences.reportOptions, zone)
+            repository.getOrCreateDailyReport(date, options, zone,
+                aiIncludeNotes = if (aiConfig.enabled) aiConfig.includeNotes else null)
         } catch (_: SQLiteException) {
             return if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
 
+        // Network work runs outside the DB transaction. Any failure keeps local delivery available.
+        val aiText = if (aiConfig.enabled && report != null) try {
+            val snapshot = repository.aiReport(expectedDate)
+            if (snapshot != null && snapshot.optionsMask == reportOptionsMask(options) &&
+                snapshot.includesNotes == aiConfig.includeNotes) {
+                snapshot.content ?: if (repository.claimAiAttempt(expectedDate)) AiSummaryClient(aiPreferences).generate(aiConfig, snapshot.input).also { text ->
+                    if (aiPreferences.config() == aiConfig && preferences.reportOptions == options && dueDate(zone) == date) {
+                        repository.completeAiReport(expectedDate, text, aiConfig.model, AI_PROMPT_VERSION)
+                    }
+                } else null
+            } else null
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
+        else null
+
         return withContext(Dispatchers.Main.immediate) {
             // The user can change the time, disable a section or cross midnight during the query.
             if (dueDate(ZoneId.systemDefault()) != date) return@withContext Result.success()
-            val text = report?.let { reportNotificationText(it, preferences.reportOptions) }.orEmpty()
+            val text = aiText?.takeIf { aiPreferences.config() == aiConfig && preferences.reportOptions == options }
+                ?: report?.let { reportNotificationText(it, preferences.reportOptions) }.orEmpty()
             if (text.isNotEmpty() && !ReminderNotifications.postReport(applicationContext, date, text)) {
                 // Keep the pending occurrence for the backup and permission-restored broadcast.
                 return@withContext Result.success()

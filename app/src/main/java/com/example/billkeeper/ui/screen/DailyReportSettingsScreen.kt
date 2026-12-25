@@ -176,6 +176,8 @@ internal fun DailyReportSettingsScreen(onOpenHistory: () -> Unit) {
             )
         }
 
+        AiSummarySettings(options)
+
         LedgerPanel {
             FeatureRow(
                 title = "往日报告",

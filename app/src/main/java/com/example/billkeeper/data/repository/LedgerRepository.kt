@@ -1,6 +1,9 @@
 package com.example.billkeeper.data.repository
 
 import androidx.room.withTransaction
+import com.example.billkeeper.data.local.entity.AiDailyReport
+import com.example.billkeeper.domain.report.aiReportInput
+import com.example.billkeeper.domain.report.reportOptionsMask
 import com.example.billkeeper.data.local.db.AppDatabase
 import com.example.billkeeper.data.local.entity.BillItem
 import com.example.billkeeper.data.local.entity.CurrentFunds
@@ -46,10 +49,31 @@ class LedgerRepository(private val db: AppDatabase) {
 
     fun observeDailyReport(date: String): Flow<DailyReport?> = db.dailyReportDao().observeByDate(date)
 
+    fun observeAiReport(date: String): Flow<AiDailyReport?> = db.aiDailyReportDao().observe(date)
+
+    suspend fun aiReport(date: String): AiDailyReport? = db.aiDailyReportDao().get(date)
+
+    suspend fun claimAiAttempt(date: String): Boolean =
+        db.aiDailyReportDao().claimAttempt(date, System.currentTimeMillis()) == 1
+
+    suspend fun completeAiReport(date: String, text: String, model: String, version: String) =
+        db.aiDailyReportDao().complete(date, text, model, version, System.currentTimeMillis())
+
+    // Preview reads current data without creating or changing an archived report.
+    internal suspend fun previewAiInput(date: LocalDate, options: ReportOptions, includeNotes: Boolean): String? =
+        db.withTransaction {
+            val window = ReportWindow(date, ZoneId.systemDefault())
+            aiReportInput(date, options, includeNotes,
+                db.billDao().getBillsSnapshot(window.dayStart, window.endExclusive),
+                if (options.showBudget) db.monthlyBudgetDao().getByMonth(date.year, date.monthValue) else emptyList(),
+                if (options.showBudget) db.billDao().getCategoryTotalsSnapshot(window.monthStart, window.endExclusive) else emptyList())
+        }
+
     suspend fun getOrCreateDailyReport(
         date: LocalDate,
         options: ReportOptions,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        aiIncludeNotes: Boolean? = null
     ): DailyReport? = db.withTransaction {
         val reports = db.dailyReportDao()
         // Retries must use the original document, even after bills or preferences change.
@@ -68,6 +92,11 @@ class LedgerRepository(private val db: AppDatabase) {
 
         val report = buildDailyReport(date, options, bills, budgets, monthToDate) ?: return@withTransaction null
         reports.insert(report)
+        if (aiIncludeNotes != null) {
+            aiReportInput(date, options, aiIncludeNotes, bills, budgets, monthToDate)?.let { input ->
+                db.aiDailyReportDao().insert(AiDailyReport(date.toString(), input, reportOptionsMask(options), aiIncludeNotes))
+            }
+        }
         report
     }
 

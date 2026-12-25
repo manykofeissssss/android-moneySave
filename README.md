@@ -1,6 +1,6 @@
 <h1 align="center">小小账本</h1>
 
-<p align="center">记收支、管预算、跨月查账，早上看一份昨日简报。无需注册，离线可用。<br>
+<p align="center">记收支、管预算、跨月查账，支持每日简报与自带 API Key 的 AI 总结。基础记账无需注册、离线可用，AI 简报需联网。<br>
 Android 8.0+ · Kotlin · Jetpack Compose · Room</p>
 
 <p align="center">
@@ -37,6 +37,8 @@ Android 8.0+ · Kotlin · Jetpack Compose · Room</p>
 以上截图均来自 Android 模拟器，账单为虚构示例。
 
 ## 使用指南
+
+**v2.30 新增 AI 每日简报**。在「更多功能 → 偏好设置 → 每日简报」填写自己的 API 地址、模型和 Key，即可预览今日或昨日的 AI 总结，并用于定时简报。账单备注默认不上传，AI 失败时仍推送本地简报。详见下方 [AI 每日简报](#ai-每日简报)。
 
 ### 安装与更新
 
@@ -90,6 +92,18 @@ Android 8.0+ · Kotlin · Jetpack Compose · Room</p>
 
 没有内容的项目会跳过，全部为空时不推送。点击通知可直接阅读对应简报，也可以从「每日简报 → 往日报告」按日期查看。每份简报在本机按日期保存，之后补记、修改账单或调整简报选项，都不会改写已保存的内容。
 
+#### AI 每日简报
+
+从 **v2.30** 开始，在每日简报设置中填写支持 OpenAI Chat Completions 格式的 HTTPS API 地址、模型名称和自己的 API Key，开启「启用 AI 总结」后保存。接口可填写根地址、自定义 API 基础地址或完整的 `/chat/completions` 地址。不同服务商的模型支持情况请通过「测试连接」确认。
+
+AI 只接收已勾选栏目的统计、分类和金额。账单备注默认不发送，开启「允许发送账单描述」后，才会额外发送最大三笔支出的备注，每条最多 300 字。相关数据直接发往配置的服务商，调用可能产生 API 费用。API Key 使用 Android Keystore 加密，密文保存在不参与系统备份的本地目录中，清除 Key 会同时关闭 AI。
+
+「测试连接」使用模拟数据。「预览今日／预览昨日」使用对应日期的真实账单，先保存当前配置，再显示 AI 结果，不修改历史简报。可选择温柔陪伴、简洁直接、专业客观或轻松幽默四种语气。默认提示词位于 `domain/report/AiReportInput.kt` 的 `aiSystemPrompt`，修改时同步更新 `AI_PROMPT_VERSION`。
+
+定时任务生成本地报告时，同步归档 AI 输入快照，随后请求 AI。成功后保存 AI 正文、模型、提示词版本和生成时间，点击通知可查看 AI 与本地明细。失败时推送本地简报，当天不自动重复付费请求。历史报告与输入快照保持原文，不会因补记或设置变化被重写。启用 AI 之前的旧报告不会自动上传或补生成，修改栏目或描述权限后若与原快照不符，当次使用本地简报。手动预览可随时测试当前账单和选项。
+
+第一版仅生成每日简报与有依据的简短建议，输入最多包含三笔明细，不提供周月趋势或长期习惯判断。模型可能产生不准确表述，请结合原始账单核对。
+
 ### 周期记账、提醒与外观
 
 - **周期记账** 适合房租、工资等固定收支。可以指定每周或每月的执行日和时间。若选择每月 31 日，遇到没有 31 日的月份会按当月最后一天执行。
@@ -131,6 +145,7 @@ cd android-moneySave
 | 怎样避免重复沿用预算？ | [LedgerRepository](app/src/main/java/com/example/billkeeper/data/repository/LedgerRepository.kt) 在事务内读取上月预算，[MonthlyBudgetDao](app/src/main/java/com/example/billkeeper/data/local/dao/MonthlyBudgetDao.kt) 插入时忽略年月和分类相同的记录。 |
 | 如何检查和下载新版本？ | [版本检查](app/src/main/java/com/example/billkeeper/data/repository/AppUpdateRepository.kt) 按数字分段比较发布标签和本地版本，筛选本仓库的 APK。[更新提示](app/src/main/java/com/example/billkeeper/viewmodel/AppUpdateViewModel.kt) 根据用户选择、上次弹窗时间和版本号判断是否提醒，[下载逻辑](app/src/main/java/com/example/billkeeper/data/repository/UpdateDownload.kt) 将安装包交给系统下载管理器。 |
 | 每日简报如何归档？ | [DailyReportWorker](app/src/main/java/com/example/billkeeper/notification/DailyReportWorker.kt) 确定报告日期，[DailyReportBuilder](app/src/main/java/com/example/billkeeper/domain/report/DailyReportBuilder.kt) 汇总昨天的开销和截至昨天的月预算使用情况。[LedgerRepository](app/src/main/java/com/example/billkeeper/data/repository/LedgerRepository.kt) 在事务中按日期查找或保存报告，重试时复用原文。 |
+| AI 简报如何生成与保护描述？ | [输入与提示词](app/src/main/java/com/example/billkeeper/domain/report/AiReportInput.kt) 按栏目筛选数据，备注需单独授权。[AI 客户端](app/src/main/java/com/example/billkeeper/data/repository/AiSummaryClient.kt) 加密保存 Key 并请求 HTTPS 接口。[独立报告表](app/src/main/java/com/example/billkeeper/data/local/entity/AiDailyReport.kt) 保存输入快照、生成结果和请求时间，每日报告最多自动尝试一次。 |
 | 后台任务如何执行？ | [周期任务](app/src/main/java/com/example/billkeeper/background/RecurringEntryWorker.kt) 通过 WorkManager 检查到期计划。[提醒调度](app/src/main/java/com/example/billkeeper/notification/ReminderScheduler.kt) 使用 AlarmManager 安排通知，并用 WorkManager 做延迟检查。 |
 | 新页面从哪里接入？ | [AppDestination](app/src/main/java/com/example/billkeeper/ui/navigation/AppDestination.kt) 定义导航目的地，[BillKeeperNavigation](app/src/main/java/com/example/billkeeper/ui/navigation/BillKeeperNavigation.kt) 管理返回栈和页面入口。[AppTheme](app/src/main/java/com/example/billkeeper/ui/theme/AppTheme.kt) 统一配色、字体与形状。 |
 | 数据存在哪里？ | 账单保存在本地 [Room 数据库](app/src/main/java/com/example/billkeeper/data/local/db/AppDatabase.kt) 中，版本升级使用显式迁移。[外观设置](app/src/main/java/com/example/billkeeper/background/BackgroundPreferences.kt) 使用 DataStore 保存主题和背景偏好，背景图片单独保存在本地。 |
@@ -139,8 +154,8 @@ cd android-moneySave
 
 | 测试 | 覆盖内容 | 运行命令（PowerShell） |
 | --- | --- | --- |
-| [JVM 单元测试](app/src/test/java/com/example/billkeeper) | 金额精度、筛选校验、跨年趋势、本地日期与夏令时边界、周期规则、提醒补发、简报汇总与预算超支、版本比较、更新提示频率和安装包筛选 | `.\gradlew.bat :app:testDebugUnitTest` |
-| [Android 仪器测试](app/src/androidTest/java/com/example/billkeeper) | Room 数据库迁移、简报归档与原文保留、跨表查询、收支统计、预算并发沿用和周期记账事务 | `.\gradlew.bat :app:connectedDebugAndroidTest` |
+| [JVM 单元测试](app/src/test/java/com/example/billkeeper) | 金额精度、筛选校验、跨年趋势、本地日期与夏令时边界、周期规则、提醒补发、简报汇总与预算超支、AI 输入隐私过滤、接口地址和响应解析、版本比较、更新提示频率和安装包筛选 | `.\gradlew.bat :app:testDebugUnitTest` |
+| [Android 仪器测试](app/src/androidTest/java/com/example/billkeeper) | Room 数据库迁移、简报归档与原文保留、AI 快照与重复请求控制、Key 加密读写、跨表查询、收支统计、预算并发沿用和周期记账事务 | `.\gradlew.bat :app:connectedDebugAndroidTest` |
 
 仪器测试需要连接模拟器或真机。macOS 和 Linux 下将命令中的 `.\gradlew.bat` 换成 `sh ./gradlew`。
 

@@ -3,6 +3,9 @@ package com.example.billkeeper.notification
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
+import com.example.billkeeper.diagnostics.Area
+import com.example.billkeeper.diagnostics.DebugLog
+import com.example.billkeeper.diagnostics.reminderMetric
 import android.content.Intent
 import android.os.Build
 import androidx.annotation.MainThread
@@ -64,6 +67,9 @@ enum class ReminderType(
 
 data class ReminderTime(val hour: Int, val minute: Int)
 
+internal fun ReminderTime.atMillis(date: LocalDate, zone: ZoneId): Long =
+    date.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+
 @MainThread
 class ReminderScheduler(context: Context) {
     private val appContext = context.applicationContext
@@ -72,17 +78,18 @@ class ReminderScheduler(context: Context) {
 
     private val workManager by lazy { WorkManager.getInstance(appContext) }
 
-    fun syncSchedules(refreshBackup: Boolean = false) {
-        ReminderType.entries.forEach { schedule(it, refreshBackup) }
+    fun syncSchedules(refreshBackup: Boolean = false, source: String = "同步提醒") {
+        ReminderType.entries.forEach { schedule(it, refreshBackup, source) }
     }
 
-    internal fun onAlarm(type: ReminderType) {
+    internal fun onAlarm(type: ReminderType, source: String = "系统闹钟") {
+        DebugLog.info(Area.REMINDER, "收到${type.title}触发信号")
         // A cold start may already have handled this alarm in Application.onCreate.
         val scheduledAt = preferences.scheduledAt(type) ?: return
-        if (scheduledAt <= System.currentTimeMillis()) schedule(type)
+        if (scheduledAt <= System.currentTimeMillis()) schedule(type, source = source)
     }
 
-    fun schedule(type: ReminderType, refreshBackup: Boolean = false) {
+    fun schedule(type: ReminderType, refreshBackup: Boolean = false, source: String = "设置更新") {
         if (!preferences.isEnabled(type)) {
             cancel(type)
             return
@@ -90,19 +97,31 @@ class ReminderScheduler(context: Context) {
         val pending = preferences.scheduledAt(type)
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
-        val plan = reminderPlan(preferences.getTime(type), pending, now, zone)
+        val time = preferences.getTime(type)
+        val plan = reminderPlan(time, pending, now, zone)
         registerAlarm(type, plan.nextAtMillis)
         if (pending == plan.nextAtMillis && !refreshBackup) return
+        val next = java.time.Instant.ofEpochMilli(plan.nextAtMillis).atZone(zone).toLocalDateTime()
+        DebugLog.info(Area.REMINDER, "${type.title}下次计划时间 $next")
 
         // Receivers, startup and the worker perform this check serially on the main thread.
         val keepPending = when {
             !plan.deliverNow -> false
             type == ReminderType.DAILY_REPORT -> {
                 val date = dueReportDate(plan, preferences.lastCompletedReport, now, zone)
-                if (date != null) enqueueReport(date)
+                if (date != null) enqueueReport(date, source)
                 date != null
             }
-            else -> !ReminderNotifications.postReminder(appContext, type)
+            else -> {
+                val submitted = ReminderNotifications.postReminder(appContext, type)
+                if (DebugLog.mode.value.recording) {
+                    val finished = System.currentTimeMillis()
+                    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                    DebugLog.metric(reminderMetric(type.title, time.atMillis(today, zone), now, finished,
+                        source, canScheduleExactAlarms(), submitted, zone))
+                }
+                !submitted
+            }
         }
         if (!keepPending) preferences.setScheduledAt(type, plan.nextAtMillis)
 
@@ -113,9 +132,10 @@ class ReminderScheduler(context: Context) {
         scheduleBackup(type, backupAt)
     }
 
-    private fun enqueueReport(date: LocalDate) {
+    private fun enqueueReport(date: LocalDate, source: String) {
+        DebugLog.info(Area.REPORT, "提交 $date 简报任务")
         val request = OneTimeWorkRequestBuilder<DailyReportWorker>()
-            .setInputData(workDataOf(REPORT_DATE to date.toString()))
+            .setInputData(workDataOf(REPORT_DATE to date.toString(), REPORT_SOURCE to source))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             request.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
         }
@@ -129,6 +149,7 @@ class ReminderScheduler(context: Context) {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation)
                 return
             } catch (_: SecurityException) {
+                DebugLog.warn(Area.REMINDER, "精确闹钟权限不足，改用普通闹钟")
                 // Some devices deny exact scheduling even after the permission check.
             }
         }
@@ -173,7 +194,7 @@ class ReminderBackupWorker(context: Context, params: WorkerParameters) : Corouti
     override suspend fun doWork(): Result {
         val type = ReminderType.fromAction(inputData.getString(REMINDER_ACTION)) ?: return Result.failure()
         withContext(Dispatchers.Main.immediate) {
-            ReminderScheduler(applicationContext).onAlarm(type)
+            ReminderScheduler(applicationContext).onAlarm(type, "备用任务")
         }
         return Result.success()
     }
@@ -195,8 +216,7 @@ internal fun reminderPlan(
     zoneId: ZoneId = ZoneId.systemDefault()
 ): ReminderPlan {
     fun localDate(millis: Long) = Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate()
-    fun atTime(date: LocalDate) =
-        date.atTime(time.hour, time.minute).atZone(zoneId).toInstant().toEpochMilli()
+    fun atTime(date: LocalDate) = time.atMillis(date, zoneId)
 
     val today = localDate(nowMillis)
     val todayAt = atTime(today)

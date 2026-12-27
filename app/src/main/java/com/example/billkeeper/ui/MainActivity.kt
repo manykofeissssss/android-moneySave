@@ -2,6 +2,16 @@ package com.example.billkeeper.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
+import android.os.Process
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableLongStateOf
+import com.example.billkeeper.diagnostics.DebugLog
+import com.example.billkeeper.diagnostics.Kind
+import com.example.billkeeper.diagnostics.Metric
+import com.example.billkeeper.diagnostics.monitorPerformance
+import com.example.billkeeper.diagnostics.afterNextDraw
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
@@ -52,9 +62,33 @@ class MainActivity : ComponentActivity() {
         ReminderNotifications.reportDateFrom(intent)?.let { reportVm.requestedDate = it }
     }
 
+    private fun trackDraw(kind: Kind, start: Long) {
+        val token = DebugLog.startTrace() ?: return
+        window.decorView.afterNextDraw {
+            val description = when (kind) {
+                Kind.COLD -> "从进程启动到应用首帧绘制，包含初始化"
+                Kind.HOT -> "从重新进入前台到首次绘制"
+                else -> "进程已存在，从页面创建到首次绘制"
+            }
+            DebugLog.metric(Metric(kind, SystemClock.elapsedRealtime() - start, detail = description), token)
+        }
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        trackDraw(Kind.HOT, SystemClock.elapsedRealtime())
+        if (DebugLog.mode.value.recording) window.decorView.invalidate()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        val createdAt = SystemClock.elapsedRealtime()
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        val app = application as BillKeeperApplication
+        val cold = app.firstActivity && createdAt - app.initializedAt <= 1500L
+        app.firstActivity = false
+        if (cold) trackDraw(Kind.COLD, Process.getStartElapsedRealtime()) else trackDraw(Kind.WARM, createdAt)
+        monitorPerformance()
         enableEdgeToEdge()
         if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
             reportVm.requestedDate = ReminderNotifications.reportDateFrom(intent)
@@ -75,7 +109,22 @@ class MainActivity : ComponentActivity() {
                 }
             ) {
                 if (showSplash && reportVm.requestedDate == null) {
-                    SplashScreen(onFinish = { showSplash = false })
+                    var splashStart by remember { mutableLongStateOf(0L) }
+                    val splashToken = remember { DebugLog.startTrace() }
+                    DisposableEffect(Unit) {
+                        if (splashToken != null) window.decorView.afterNextDraw {
+                            splashStart = SystemClock.elapsedRealtime()
+                        }
+                        onDispose { }
+                    }
+                    SplashScreen(onFinish = {
+                        if (showSplash) {
+                            if (splashStart != 0L) DebugLog.metric(
+                                Metric(Kind.SPLASH, SystemClock.elapsedRealtime() - splashStart,
+                                    detail = "从启动页首次绘制到跳过或倒计时结束"), splashToken)
+                            showSplash = false
+                        }
+                    })
                 } else {
                     LaunchedEffect(Unit) { showSplash = false }
                     BillKeeperApp(

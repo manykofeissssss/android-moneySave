@@ -19,6 +19,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.HorizontalDivider
@@ -51,7 +52,7 @@ import com.example.billkeeper.ui.shared.LedgerTimePickerDialog
 import com.example.billkeeper.ui.theme.LedgerPanel
 
 @Composable
-internal fun DailyReportSettingsScreen(onOpenHistory: () -> Unit) {
+internal fun DailyReportSettingsScreen(onOpenHistory: () -> Unit, onOpenMonthly: () -> Unit) {
     val context = LocalContext.current
     val type = ReminderType.DAILY_REPORT
     val preferences = remember { ReminderPreferences(context) }
@@ -150,15 +151,27 @@ internal fun DailyReportSettingsScreen(onOpenHistory: () -> Unit) {
                 color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.labelLarge
             )
-            ReportOptionRow("昨日总支出", "按账单日期汇总昨天的支出", options.showTotal) {
+            ReportOptionRow("昨日总支出", "同时开启总收入时显示当日结余", options.showTotal) {
                 selectContent(options.copy(showTotal = it))
             }
+            ReportOptionRow("昨日总收入", "汇总收入，AI 简报也会使用收入来源", options.showIncome) {
+                selectContent(options.copy(showIncome = it))
+            }
             ReportOptionRow(
-                "最大三笔支出",
-                "按金额从高到低排列，未填备注时显示分类",
+                "支出明细",
+                "本地简报列出最大三笔支出",
                 options.showTop
             ) {
-                selectContent(options.copy(showTop = it))
+                selectContent(options.copy(showTop = it, allExpensesForAi = false))
+            }
+            if (options.showTop) {
+                ReportOptionRow(
+                    "向 AI 发送全部支出明细",
+                    "关闭时只发最大三笔。开启后逐笔发送当日支出，备注由下方开关控制。",
+                    options.allExpensesForAi
+                ) {
+                    selectContent(options.copy(allExpensesForAi = it))
+                }
             }
             ReportOptionRow(
                 "分类预算超支",
@@ -184,6 +197,13 @@ internal fun DailyReportSettingsScreen(onOpenHistory: () -> Unit) {
                 description = "查看已保存的简报，补记或改账不影响原文",
                 icon = Icons.Outlined.History,
                 onClick = onOpenHistory
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 18.dp))
+            FeatureRow(
+                title = "月度报告",
+                description = "获取已结束月份的报告，回看每月收支",
+                icon = Icons.Outlined.CalendarMonth,
+                onClick = onOpenMonthly
             )
         }
     }

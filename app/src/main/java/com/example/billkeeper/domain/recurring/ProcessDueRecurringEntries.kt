@@ -2,6 +2,8 @@ package com.example.billkeeper.domain.recurring
 
 import com.example.billkeeper.data.local.entity.RecurringEntry
 import com.example.billkeeper.data.repository.LedgerRepository
+import com.example.billkeeper.diagnostics.Area
+import com.example.billkeeper.diagnostics.DebugLog
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -31,7 +33,10 @@ class ProcessDueRecurringEntries(
                 firstDueDate = entry.nextRunAt.toLocalDate(),
                 throughDate = throughDate
             )
-            if (occurrenceDates.isEmpty()) return@forEach
+            if (occurrenceDates.isEmpty()) {
+                DebugLog.debug(Area.RECURRING, "跳过计划，当前没有到期账单")
+                return@forEach
+            }
 
             val nextDate = nextOccurrenceAfter(entry.toSchedule(), occurrenceDates.last())
             val applied = repository.executeRecurringOccurrences(
@@ -43,6 +48,8 @@ class ProcessDueRecurringEntries(
             if (applied) {
                 generatedEntryCount += occurrenceDates.size
                 processedScheduleCount++
+            } else {
+                DebugLog.debug(Area.RECURRING, "计划已修改、停用或处理，跳过本次执行")
             }
         }
 

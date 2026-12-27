@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface IncomeDao {
+    @Query("SELECT * FROM incomes WHERE date >= :startMs AND date < :endExclusiveMs ORDER BY date DESC, id DESC")
+    suspend fun getIncomesSnapshot(startMs: Long, endExclusiveMs: Long): List<IncomeItem>
+
     @Insert
     suspend fun insert(income: IncomeItem)
 

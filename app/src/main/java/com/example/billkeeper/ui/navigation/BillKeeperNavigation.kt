@@ -22,6 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import com.example.billkeeper.diagnostics.*
+import com.example.billkeeper.ui.screen.PerformanceScreen
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,6 +40,10 @@ import com.example.billkeeper.ui.background.BackgroundSettingsScreen
 import com.example.billkeeper.ui.screen.AppUpdateSettingsScreen
 import com.example.billkeeper.ui.screen.DailyLedgerScreen
 import com.example.billkeeper.ui.screen.DailyReportSettingsScreen
+import com.example.billkeeper.ui.screen.MonthlyReportsScreen
+import com.example.billkeeper.ui.screen.MonthlyDocumentScreen
+import com.example.billkeeper.viewmodel.MonthlyReportViewModel
+import java.time.YearMonth
 import com.example.billkeeper.ui.screen.DailyReportHistoryScreen
 import com.example.billkeeper.ui.screen.DailyReportDocumentScreen
 import com.example.billkeeper.ui.screen.HomeScreen
@@ -45,6 +53,8 @@ import com.example.billkeeper.ui.screen.CurrentFundsScreen
 import com.example.billkeeper.ui.screen.CategoryExpensesScreen
 import com.example.billkeeper.ui.screen.MoreFeaturesScreen
 import com.example.billkeeper.ui.screen.RecurringEntryScreen
+import com.example.billkeeper.ui.screen.DeveloperScreen
+import com.example.billkeeper.ui.screen.LogScreen
 import com.example.billkeeper.ui.screen.ReminderSettingsScreen
 import com.example.billkeeper.ui.screen.label
 import com.example.billkeeper.viewmodel.AppUpdateViewModel
@@ -71,13 +81,31 @@ fun BillKeeperNavigation(
 ) {
     val backStack = rememberNavBackStack(HomeDestination)
     val updateViewModel: AppUpdateViewModel = viewModel()
+    val monthlyViewModel: MonthlyReportViewModel = viewModel()
     val scope = rememberCoroutineScope()
-    val navigateBack = { if (backStack.size > 1) backStack.removeLastOrNull() }
+    val view = LocalView.current
+    val pageTimer = remember { PageTimer() }
+    fun navigate(route: AppDestination) {
+        pageTimer.begin()
+        backStack.add(route)
+    }
+    val navigateBack = {
+        if (backStack.size > 1) {
+            pageTimer.begin()
+            backStack.removeLastOrNull()
+        }
+        Unit
+    }
+    val top = backStack.lastOrNull() as? AppDestination
+    DisposableEffect(top) {
+        if (top != null) pageTimer.onDestination(view, top.performanceName)
+        onDispose { }
+    }
 
     reportViewModel.requestedDate?.let { date ->
         LaunchedEffect(date) {
             val document = DailyReportDocumentDestination(date)
-            if (backStack.lastOrNull() != document) backStack.add(document)
+            if (backStack.lastOrNull() != document) navigate(document)
             reportViewModel.requestedDate = null
         }
     }
@@ -91,10 +119,19 @@ fun BillKeeperNavigation(
                 HomeScreen(
                     vm = ledgerViewModel,
                     updateViewModel = updateViewModel,
+                    monthlyViewModel = monthlyViewModel,
+                    allowMonthPrompt = top == HomeDestination && reportViewModel.requestedDate == null,
+                    onOpenMonth = { month ->
+                        navigate(MonthlyReportsDestination)
+                        if (month != null) {
+                            monthlyViewModel.obtain(month)
+                            navigate(MonthlyDocumentDestination(month.toString()))
+                        }
+                    },
                     snackbarHostState = snackbarHostState,
-                    onOpenMoreFeatures = { backStack.add(MoreFeaturesDestination) },
+                    onOpenMoreFeatures = { navigate(MoreFeaturesDestination) },
                     onOpenCategoryExpenses = { category ->
-                        backStack.add(
+                        navigate(
                             CategoryExpensesDestination(
                                 category = category,
                                 year = ledgerViewModel.selectedYear.value,
@@ -111,16 +148,17 @@ fun BillKeeperNavigation(
                     snackbarHostState = snackbarHostState
                 ) {
                     MoreFeaturesScreen(
-                        onOpenLedgerSearch = { backStack.add(LedgerSearchDestination) },
-                        onOpenLedgerTrend = { backStack.add(LedgerTrendDestination) },
-                        onOpenDailyLedger = { backStack.add(DailyLedgerDestination) },
-                        onOpenRecurringEntries = { backStack.add(RecurringEntriesDestination) },
-                        onOpenReminderSettings = { backStack.add(ReminderSettingsDestination) },
-                        onOpenDailyReport = { backStack.add(DailyReportSettingsDestination) },
-                        onOpenAppearanceSettings = { backStack.add(AppearanceSettingsDestination) },
+                        onOpenLedgerSearch = { navigate(LedgerSearchDestination) },
+                        onOpenLedgerTrend = { navigate(LedgerTrendDestination) },
+                        onOpenDailyLedger = { navigate(DailyLedgerDestination) },
+                        onOpenRecurringEntries = { navigate(RecurringEntriesDestination) },
+                        onOpenReminderSettings = { navigate(ReminderSettingsDestination) },
+                        onOpenDailyReport = { navigate(DailyReportSettingsDestination) },
+                        onOpenAppearanceSettings = { navigate(AppearanceSettingsDestination) },
                         updateFrequencyLabel = updateViewModel.frequency.label,
-                        onOpenUpdateSettings = { backStack.add(AppUpdateSettingsDestination) },
-                        onOpenCurrentFunds = { backStack.add(CurrentFundsDestination) }
+                        onOpenUpdateSettings = { navigate(AppUpdateSettingsDestination) },
+                        onOpenDeveloper = { navigate(DeveloperDestination) },
+                        onOpenCurrentFunds = { navigate(CurrentFundsDestination) }
                     )
                 }
             }
@@ -170,18 +208,19 @@ fun BillKeeperNavigation(
                 }
             }
             entry<DailyReportSettingsDestination> {
-                FeaturePageScaffold("每日简报", navigateBack, snackbarHostState) {
+                FeaturePageScaffold("简报推送", navigateBack, snackbarHostState) {
                     DailyReportSettingsScreen(
-                        onOpenHistory = { backStack.add(DailyReportHistoryDestination) }
+                        onOpenHistory = { navigate(DailyReportHistoryDestination) },
+                        onOpenMonthly = { navigate(MonthlyReportsDestination) }
                     )
                 }
             }
             entry<DailyReportHistoryDestination> {
-                FeaturePageScaffold("往日报告", navigateBack, snackbarHostState, "返回每日简报") {
+                FeaturePageScaffold("往日报告", navigateBack, snackbarHostState, "返回简报推送") {
                     val reports by reportViewModel.reports.collectAsStateWithLifecycle(initialValue = null)
                     reports?.let { loaded ->
                         DailyReportHistoryScreen(loaded) { date ->
-                            backStack.add(DailyReportDocumentDestination(date))
+                            navigate(DailyReportDocumentDestination(date))
                         }
                     }
                 }
@@ -193,12 +232,45 @@ fun BillKeeperNavigation(
                     result?.let { DailyReportDocumentScreen(it.report, it.aiReport) }
                 }
             }
+            entry<MonthlyReportsDestination> {
+                FeaturePageScaffold("月度报告", navigateBack, snackbarHostState, "返回上一页") {
+                    MonthlyReportsScreen(monthlyViewModel) { month ->
+                        navigate(MonthlyDocumentDestination(month.toString()))
+                    }
+                }
+            }
+            entry<MonthlyDocumentDestination> { destination ->
+                FeaturePageScaffold("月报详情", navigateBack, snackbarHostState, "返回月度报告") {
+                    MonthlyDocumentScreen(monthlyViewModel, YearMonth.parse(destination.month))
+                }
+            }
             entry<AppUpdateSettingsDestination> {
                 FeaturePageScaffold("版本更新", navigateBack, snackbarHostState) {
                     AppUpdateSettingsScreen(
                         frequency = updateViewModel.frequency,
                         onSelect = updateViewModel::selectFrequency
                     )
+                }
+            }
+            entry<DeveloperDestination> {
+                FeaturePageScaffold("开发者工具", navigateBack, snackbarHostState) {
+                    DeveloperScreen(
+                        onClosed = { if (backStack.lastOrNull() == DeveloperDestination) navigateBack() },
+                        onPerformance = { navigate(PerformanceDestination) }
+                    ) {
+                        ai -> navigate(LogDestination(ai))
+                    }
+                }
+            }
+            entry<PerformanceDestination> {
+                FeaturePageScaffold("性能监测", navigateBack, snackbarHostState, "返回开发者工具") {
+                    PerformanceScreen()
+                }
+            }
+            entry<LogDestination> { destination ->
+                val title = if (destination.aiOnly) "AI 调试" else "运行日志"
+                FeaturePageScaffold(title, navigateBack, snackbarHostState, "返回开发者工具") {
+                    LogScreen(destination.aiOnly)
                 }
             }
             entry<AppearanceSettingsDestination> {

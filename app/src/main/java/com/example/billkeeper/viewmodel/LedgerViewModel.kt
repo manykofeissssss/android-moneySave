@@ -1,5 +1,7 @@
 package com.example.billkeeper.viewmodel
 
+import com.example.billkeeper.diagnostics.HomeReadiness
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -67,6 +69,7 @@ data class LedgerSnackbarEvent(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
+    private val homeReadiness = HomeReadiness()
     val allBills: StateFlow<List<BillItem>> = repo.allBills
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val allIncomes: StateFlow<List<IncomeItem>> = repo.allIncomes
@@ -130,7 +133,7 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
     }
 
     val monthlyBills: StateFlow<List<BillItem>> = monthRange.flatMapLatest { (start, endExclusive) ->
-        repo.getBillsByMonth(start, endExclusive)
+        homeReadiness.observe("支出", repo.getBillsByMonth(start, endExclusive))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun observeCategoryExpenses(
@@ -145,7 +148,7 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
     }
 
     val monthlyCategorySummary: StateFlow<List<CategorySummary>> = monthRange.flatMapLatest { (start, endExclusive) ->
-        repo.getCategorySummaryByMonth(start, endExclusive)
+        homeReadiness.observe("分类汇总", repo.getCategorySummaryByMonth(start, endExclusive))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val monthlyBudgetProgress: StateFlow<List<BudgetProgressUi>> =
@@ -184,11 +187,11 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     val monthlyIncomes: StateFlow<List<IncomeItem>> = monthRange.flatMapLatest { (start, endExclusive) ->
-        repo.getIncomesByMonth(start, endExclusive)
+        homeReadiness.observe("收入", repo.getIncomesByMonth(start, endExclusive))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val monthlyIncomeSummary: StateFlow<List<CategorySummary>> = monthRange.flatMapLatest { (start, endExclusive) ->
-        repo.getIncomeSummaryByMonth(start, endExclusive)
+        homeReadiness.observe("来源汇总", repo.getIncomeSummaryByMonth(start, endExclusive))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val monthlyTotalIncome: StateFlow<Long> = monthlyIncomeSummary.map { summary ->
@@ -196,7 +199,7 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     val prevMonthTotalExpense: StateFlow<Long> = prevMonthRange.flatMapLatest { (start, endExclusive) ->
-        repo.getTotalExpenseByMonth(start, endExclusive)
+        homeReadiness.observe("上月支出", repo.getTotalExpenseByMonth(start, endExclusive))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     private val monthlyAmounts = combine(

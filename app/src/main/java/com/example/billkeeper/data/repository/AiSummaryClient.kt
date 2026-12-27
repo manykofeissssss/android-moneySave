@@ -4,7 +4,11 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
+import com.example.billkeeper.diagnostics.*
 import com.example.billkeeper.domain.report.aiSystemPrompt
+import com.example.billkeeper.domain.report.monthlySystemPrompt
+import com.example.billkeeper.domain.report.AI_DEFAULT_STYLE
+import com.example.billkeeper.domain.report.normalizeAiStyle
 import java.io.File
 import java.net.URI
 import java.net.HttpURLConnection
@@ -17,7 +21,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.json.*
 
-internal val aiStyles = listOf("温柔陪伴", "简洁直接", "专业客观", "轻松幽默")
+internal val aiStyles = listOf("幽默", "专业客观")
+internal const val MAX_AI_INPUT_CHARS = 32_000
 
 internal data class AiConfig(
     val enabled: Boolean,
@@ -48,7 +53,7 @@ internal class AiPreferences(context: Context) {
         preferences.getBoolean("enabled", false),
         preferences.getString("endpoint", "https://api.openai.com/v1").orEmpty(),
         preferences.getString("model", "").orEmpty(),
-        preferences.getString("style", aiStyles.first()).orEmpty().takeIf { it in aiStyles } ?: aiStyles.first(),
+        normalizeAiStyle(preferences.getString("style", AI_DEFAULT_STYLE)),
         preferences.getBoolean("includeNotes", false)
     )
 
@@ -74,7 +79,7 @@ internal class AiPreferences(context: Context) {
         }
         check(preferences.edit().putBoolean("enabled", config.enabled)
             .putString("endpoint", config.endpoint.trim()).putString("model", config.model.trim())
-            .putString("style", config.style).putBoolean("includeNotes", config.includeNotes).commit()) {
+            .putString("style", normalizeAiStyle(config.style)).putBoolean("includeNotes", config.includeNotes).commit()) {
             "保存 AI 设置失败"
         }
     }
@@ -109,34 +114,110 @@ internal class AiPreferences(context: Context) {
     }
 }
 
-internal fun chatRequest(config: AiConfig, input: String): String = buildJsonObject {
+private fun AiConfig.prompt(monthly: Boolean) = if (monthly) monthlySystemPrompt(style) else aiSystemPrompt(style)
+
+internal fun chatRequest(config: AiConfig, input: String, monthly: Boolean = false): String = buildJsonObject {
     put("model", config.model)
     put("stream", false)
     putJsonArray("messages") {
-        add(buildJsonObject { put("role", "system"); put("content", aiSystemPrompt(config.style)) })
+        add(buildJsonObject { put("role", "system"); put("content", config.prompt(monthly)) })
         add(buildJsonObject { put("role", "user"); put("content", input) })
     }
 }.toString()
 
-internal fun parseAiText(response: String): String {
+internal fun parseAiText(response: String, monthly: Boolean = false, onContent: (String) -> Unit = {}): String {
     val root = Json.parseToJsonElement(response).jsonObject
     val choice = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-    val text = choice?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull?.trim()
+    val text = choice?.get("message")?.jsonObject?.get("content")?.jsonPrimitive
+        ?.takeIf { it.isString }?.contentOrNull?.also(onContent)?.trim()
     require(choice?.get("finish_reason")?.jsonPrimitive?.contentOrNull == "stop" && !text.isNullOrBlank()) {
-        "AI 未返回完整文本，请检查模型是否支持 Chat Completions"
+        "未收到完整简报，请检查所选模型"
     }
     require(text.length <= 2000 && text.none { it.isISOControl() && it != '\n' && it != '\t' && it != '\r' }) {
         "AI 返回内容过长或格式不正确"
     }
-    return text
+    // Prefer the model's paragraph break. Missing a blank line is not a failed request.
+    val clean = text.replace("\r\n", "\n").replace('\r', '\n')
+    val paragraphs = clean.split(Regex("""\n[ \t]*\n+""")).filter { it.isNotBlank() }
+    val parts = if (paragraphs.size > 1) paragraphs else clean.lines()
+    fun String.compact() = lineSequence().map { it.trim() }.joinToString("")
+    if (monthly) {
+        val blocks = if (parts.size >= 3) parts else clean.split(Regex("""(?<=[。！？])\s*""")).filter { it.isNotBlank() }
+        if (blocks.size >= 3) {
+            val third = (blocks.size + 1) / 3
+            return listOf(blocks.take(third), blocks.drop(third).dropLast(third), blocks.takeLast(third))
+                .joinToString("\n\n") { section -> section.joinToString("") { it.compact() } }
+        }
+    }
+    if (parts.size > 1) {
+        return parts.first().compact() + "\n\n" + parts.drop(1).joinToString("") { it.compact() }
+    }
+    val boundary = Regex("""[。！？]+[」”】）]*""").find(clean) ?: return clean
+    val start = boundary.range.last + 1
+    if (start == clean.length) return clean
+    return clean.take(start) + "\n\n" + clean.drop(start).trimStart()
+}
+
+internal fun aiTrace(
+    trigger: String, config: AiConfig, duration: Long, detailed: Boolean, key: String?,
+    input: String, original: String?, displayed: String?, monthly: Boolean = false
+): AiTrace {
+    // Never serialize configuration, headers, endpoint URLs or the raw server envelope.
+    fun safe(value: String?) = if (key.isNullOrBlank()) null else value?.replace(key, "●")
+    val include = detailed && !key.isNullOrBlank()
+    return AiTrace(
+        trigger, normalizeAiStyle(config.style), safe(config.model)?.take(120) ?: "未读取", duration,
+        if (include) config.prompt(monthly) else null,
+        if (include) safe(input) else null, if (include) safe(original) else null,
+        if (include) safe(displayed) else null
+    )
 }
 
 internal class AiSummaryClient(private val preferences: AiPreferences) {
-    suspend fun generate(config: AiConfig, input: String): String = runInterruptible(Dispatchers.IO) {
+    suspend fun generate(config: AiConfig, input: String, trigger: String, monthly: Boolean = false): String = runInterruptible(Dispatchers.IO) {
+        val token = DebugLog.startTrace()
+        val start = System.nanoTime()
+        var code: Int? = null
+        var secret: String? = null
+        var original: String? = null
+        fun finish(level: Severity, status: String, text: String? = null) {
+            val ms = (System.nanoTime() - start) / 1_000_000
+            DebugLog.finishTrace(token, level, "$trigger · $status · $ms 毫秒") { detailed ->
+                aiTrace(trigger, config, ms, detailed, secret, input, original, text, monthly)
+            }
+        }
+        DebugLog.debug(Area.AI, "$trigger · 开始生成${normalizeAiStyle(config.style)}简报")
+        try {
+            request(config, input, monthly, { secret = it }, { code = it }, { original = it }).also {
+                finish(Severity.INFO, "生成成功", it)
+            }
+        } catch (e: Exception) {
+            val reason = when {
+                e is InterruptedException -> "请求已取消"
+                e is java.net.SocketTimeoutException -> "网络超时"
+                e is java.net.UnknownHostException -> "无法解析服务地址"
+                e is java.io.IOException -> "网络连接异常"
+                code == 401 || code == 403 -> "认证或权限失败（$code）"
+                code == 429 -> "限流或额度不足（429）"
+                code != null && (code ?: 0) !in 200..299 -> "请求失败（$code）"
+                code != null -> "回复不完整或格式异常"
+                input.length > MAX_AI_INPUT_CHARS -> "账单内容过长"
+                else -> "配置或密钥不可用"
+            }
+            finish(Severity.ERROR, reason)
+            throw e
+        }
+    }
+
+    private fun request(
+        config: AiConfig, input: String, monthly: Boolean, onKey: (String) -> Unit,
+        onStatus: (Int) -> Unit, onContent: (String) -> Unit
+    ): String {
         val endpoint = chatEndpoint(config.endpoint)
         require(config.model.isNotBlank()) { "请输入模型名称" }
-        require(input.length <= 32000) { "本次数据过多，请减少播报栏目" }
+        require(input.length <= MAX_AI_INPUT_CHARS) { "账单内容过长，请关闭全部明细或备注后重试" }
         val key = preferences.readKey() ?: throw IllegalStateException("API Key 不可用，请重新填写并保存")
+        onKey(key)
         val connection = URI(endpoint).toURL().openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -147,8 +228,9 @@ internal class AiSummaryClient(private val preferences: AiPreferences) {
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Authorization", "Bearer $key")
-            connection.outputStream.use { it.write(chatRequest(config, input).toByteArray(Charsets.UTF_8)) }
+            connection.outputStream.use { it.write(chatRequest(config, input, monthly).toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
+            onStatus(code)
             check(code in 200..299) {
                 when (code) {
                     401, 403 -> "认证失败，请检查 API Key 和模型权限"
@@ -168,8 +250,8 @@ internal class AiSummaryClient(private val preferences: AiPreferences) {
                 }
                 output.toByteArray()
             }
-            try { parseAiText(bytes.toString(Charsets.UTF_8)) }
-            catch (_: Exception) { throw IllegalStateException("AI 未返回可用的完整文本，请检查模型和接口格式") }
+            return try { parseAiText(bytes.toString(Charsets.UTF_8), monthly, onContent) }
+            catch (_: Exception) { throw IllegalStateException("未收到完整简报，请检查所选模型后重试") }
         } finally { connection.disconnect() }
     }
 }

@@ -7,6 +7,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
+import com.example.billkeeper.diagnostics.Area
+import com.example.billkeeper.diagnostics.DebugLog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -29,7 +31,7 @@ object ReminderNotifications {
             "每日记账提醒",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "每日记账提醒和支出简报，允许横幅通知时可在屏幕顶部显示"
+            description = "每日记账提醒和收支简报，允许横幅通知时可在屏幕顶部显示"
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
@@ -65,7 +67,11 @@ object ReminderNotifications {
         message: String,
         reportDate: LocalDate? = null
     ): Boolean {
-        if (!canPostNotifications(context)) return false
+        val label = if (reportDate != null) "每日简报" else "记账提醒"
+        if (!canPostNotifications(context)) {
+            DebugLog.warn(Area.REMINDER, "$label 未发送，请检查通知权限和通知渠道")
+            return false
+        }
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -99,8 +105,10 @@ object ReminderNotifications {
             .build()
         return try {
             NotificationManagerCompat.from(context).notify(reportDate?.toString(), id, notification)
+            DebugLog.info(Area.REMINDER, "$label 通知已提交给系统")
             true
         } catch (_: SecurityException) {
+            DebugLog.error(Area.REMINDER, "系统拒绝发送$label")
             // Notification permission can change between checking it and posting.
             false
         }
@@ -116,7 +124,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
 class ReminderRestoreReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        ReminderScheduler(context).syncSchedules(refreshBackup = intent.action == Intent.ACTION_TIME_CHANGED)
+        ReminderScheduler(context).syncSchedules(refreshBackup = intent.action == Intent.ACTION_TIME_CHANGED, source = "系统广播恢复")
     }
 }
 

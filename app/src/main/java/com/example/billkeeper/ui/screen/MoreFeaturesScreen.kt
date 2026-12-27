@@ -16,6 +16,10 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.billkeeper.diagnostics.DebugLog
+import com.example.billkeeper.diagnostics.LogMode
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Repeat
@@ -45,6 +49,7 @@ fun MoreFeaturesScreen(
     onOpenAppearanceSettings: () -> Unit,
     updateFrequencyLabel: String,
     onOpenUpdateSettings: () -> Unit,
+    onOpenDeveloper: () -> Unit,
     onOpenCurrentFunds: () -> Unit
 ) {
     Column(
@@ -103,8 +108,8 @@ fun MoreFeaturesScreen(
             )
             FeatureDivider()
             FeatureRow(
-                title = "每日简报",
-                description = "设置本地或 AI 简报，预览与回看报告",
+                title = "简报推送",
+                description = "设置每日简报推送，查看往日与月度报告",
                 icon = Icons.Outlined.Description,
                 onClick = onOpenDailyReport
             )
@@ -122,6 +127,10 @@ fun MoreFeaturesScreen(
                 icon = Icons.Outlined.SystemUpdate,
                 onClick = onOpenUpdateSettings
             )
+            if (DebugLog.mode.collectAsStateWithLifecycle().value != LogMode.OFF) {
+                FeatureDivider()
+                FeatureRow("开发者工具", "运行日志与 AI 调试", Icons.Outlined.BugReport, onOpenDeveloper)
+            }
         }
     }
 }

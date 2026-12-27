@@ -1,6 +1,8 @@
 package com.example.billkeeper.data.local.db
 
 import androidx.room.Database
+import com.example.billkeeper.data.local.dao.MonthlyReportDao
+import com.example.billkeeper.data.local.entity.MonthlyReport
 import com.example.billkeeper.data.local.dao.AiDailyReportDao
 import com.example.billkeeper.data.local.entity.AiDailyReport
 import androidx.room.RoomDatabase
@@ -27,11 +29,12 @@ import com.example.billkeeper.data.local.entity.RecurringEntry
         CurrentFunds::class,
         DailyReport::class,
         AiDailyReport::class,
+        MonthlyReport::class,
         IncomeItem::class,
         MonthlyBudget::class,
         RecurringEntry::class
     ],
-    version = 8,
+    version = 10,
     exportSchema = true
 )
 @TypeConverters(RecurringEntryConverters::class)
@@ -40,12 +43,38 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun currentFundsDao(): CurrentFundsDao
     abstract fun dailyReportDao(): DailyReportDao
     abstract fun aiDailyReportDao(): AiDailyReportDao
+    abstract fun monthlyReportDao(): MonthlyReportDao
     abstract fun incomeDao(): IncomeDao
     abstract fun ledgerQueryDao(): LedgerQueryDao
     abstract fun monthlyBudgetDao(): MonthlyBudgetDao
     abstract fun recurringEntryDao(): RecurringEntryDao
 
     companion object {
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS monthly_reports (
+                        month TEXT NOT NULL PRIMARY KEY,
+                        createdAt INTEGER NOT NULL,
+                        incomeCents INTEGER NOT NULL,
+                        expenseCents INTEGER NOT NULL,
+                        snapshot TEXT NOT NULL,
+                        minimumCents INTEGER NOT NULL,
+                        includesNotes INTEGER NOT NULL,
+                        aiStyle TEXT,
+                        pendingInput TEXT,
+                        aiText TEXT
+                    )
+                """.trimIndent())
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE daily_reports ADD COLUMN incomeCents INTEGER")
+            }
+        }
+
         val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""

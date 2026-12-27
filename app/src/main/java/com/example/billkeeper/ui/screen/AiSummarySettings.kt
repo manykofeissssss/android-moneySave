@@ -8,8 +8,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.billkeeper.BillKeeperApplication
+import com.example.billkeeper.diagnostics.Area
+import com.example.billkeeper.diagnostics.DebugLog
 import com.example.billkeeper.data.repository.*
-import com.example.billkeeper.domain.report.AI_PROMPT_VERSION
+import com.example.billkeeper.data.local.entity.BillItem
+import com.example.billkeeper.data.local.entity.IncomeItem
+import com.example.billkeeper.domain.report.aiReportInput
 import com.example.billkeeper.domain.report.ReportOptions
 import com.example.billkeeper.ui.theme.LedgerPanel
 import java.time.LocalDate
@@ -48,15 +52,29 @@ internal fun AiSummarySettings(options: ReportOptions) {
                     status = "设置已保存，定时简报将在下次生成时使用。"
                 } else {
                     val input = if (action == "test") {
-                        """{"date":"${LocalDate.now()}","currency":"CNY","total":"¥10.00"}"""
+                        aiReportInput(
+                            LocalDate.now(), ReportOptions(), includeNotes = true,
+                            bills = listOf(
+                                BillItem(category = "餐饮", amountCents = 3500, date = 0, note = "和朋友吃火锅"),
+                                BillItem(category = "娱乐", amountCents = 3000, date = 0, note = "打台球")
+                            ),
+                            budgets = emptyList(), monthToDate = emptyList(),
+                            incomes = listOf(IncomeItem(source = "兼职", amountCents = 20000, date = 0))
+                        )
                     } else {
                         val date = if (action == "today") LocalDate.now() else LocalDate.now().minusDays(1)
                         repository.previewAiInput(date, selectedOptions, selected.includeNotes)
                     }
                     if (input == null) {
+                        DebugLog.info(Area.AI, "预览跳过，所选日期和栏目没有数据")
                         status = "所选日期和栏目没有可播报的数据，未调用 AI。"
                     } else {
-                        val text = AiSummaryClient(preferences).generate(selected, input)
+                        val trigger = when (action) {
+                            "test" -> "测试连接"
+                            "today" -> "今日预览"
+                            else -> "昨日预览"
+                        }
+                        val text = AiSummaryClient(preferences).generate(selected, input, trigger)
                         preview = text
                         status = if (action == "test") "连接成功。以上使用测试数据，不含真实账单。"
                             else "预览成功，未修改历史报告。"
@@ -79,7 +97,7 @@ internal fun AiSummarySettings(options: ReportOptions) {
                 Text("启用 AI 总结", modifier = Modifier.weight(1f))
                 Switch(config.enabled, { config = config.copy(enabled = it) }, enabled = !busy)
             }
-            Text("填写支持 Chat Completions 的服务商地址、模型和 API Key。生成时会向该服务商发送勾选栏目的账单数据，可能产生 API 费用。AI 不可用时推送本地简报。",
+            Text("每日简报和月报共用 AI 服务与风格，可能产生费用。月报仅在主动获取或重试时发送数据，金额门槛和备注权限在月度报告中单独设置。",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(config.endpoint, { config = config.copy(endpoint = it) },
                 label = { Text("API 地址（HTTPS）") }, placeholder = { Text("https://api.example.com/v1") },
@@ -90,10 +108,15 @@ internal fun AiSummarySettings(options: ReportOptions) {
                 modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(),
                 singleLine = true, enabled = !busy)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("允许发送账单描述", modifier = Modifier.weight(1f))
-                Switch(config.includeNotes, { config = config.copy(includeNotes = it) }, enabled = !busy)
+                Text("允许发送支出备注", modifier = Modifier.weight(1f))
+                Switch(options.showTop && config.includeNotes, { config = config.copy(includeNotes = it) },
+                    enabled = !busy && options.showTop)
             }
-            Text("默认只发送统计、金额和分类。开启后也会发送最大三笔支出的备注，每条最多 300 字。",
+            Text(when {
+                !options.showTop -> "支出明细已关闭，不发送备注。"
+                options.allExpensesForAi -> "开启后发送当天全部支出的备注，每条最多 300 字。收入备注不发送。"
+                else -> "开启后只发送最大三笔支出的备注，每条最多 300 字。收入备注不发送。"
+            },
                 style = MaterialTheme.typography.bodySmall)
             Text("播报风格", style = MaterialTheme.typography.labelLarge)
             aiStyles.chunked(2).forEach { styles ->
@@ -104,7 +127,8 @@ internal fun AiSummarySettings(options: ReportOptions) {
                     }
                 }
             }
-            Text("使用内置提示词 $AI_PROMPT_VERSION。建议仅依据已提供的数据生成，不推断长期习惯。",
+            Text(if (config.style == "幽默") "用账单里的小细节，轻松聊聊这一天。"
+                else "先看收支，再结合具体开销给一条建议。",
                 style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { act("save") }, enabled = !busy) { Text("保存设置") }
@@ -114,7 +138,7 @@ internal fun AiSummarySettings(options: ReportOptions) {
                 OutlinedButton(onClick = { act("yesterday") }, enabled = !busy && options.anyEnabled) { Text("预览昨日") }
                 OutlinedButton(onClick = { act("today") }, enabled = !busy && options.anyEnabled) { Text("预览今日") }
             }
-            Text("测试和预览会先保存当前设置；预览只显示结果，不归档。",
+            Text("测试用模拟账单，预览用真实账单。两者都会保存设置，结果不归档。",
                 style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = {
                 busy = true

@@ -51,6 +51,7 @@ internal fun DailyReportHistoryScreen(reports: List<DailyReport>, onOpenReport: 
         items(reports, key = { it.date }) { report ->
             val summary = buildList {
                 report.totalCents?.let { add("当日总支出 ${formatCurrency(it)}") }
+                report.incomeCents?.let { add("当日总收入 ${formatCurrency(it)}") }
                 if (report.topExpenses.isNotBlank()) add("最大三笔支出")
                 if (report.budgetAlerts.isNotBlank()) add("分类预算超支")
             }
@@ -96,7 +97,7 @@ internal fun DailyReportDocumentScreen(report: DailyReport?, aiReport: AiDailyRe
                     DocumentHeading("AI 每日简报")
                     Text(text, style = MaterialTheme.typography.bodyLarge)
                     val aiTime = Instant.ofEpochMilli(aiReport.generatedAt).atZone(ZoneId.systemDefault()).format(createdAtFormat)
-                    Text("由 ${aiReport.model} 生成于 $aiTime · ${aiReport.promptVersion} · AI 内容请结合账单核对",
+                    Text("生成于 $aiTime · 请结合账单核对",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (aiReport != null && aiReport.content == null) {
@@ -111,6 +112,15 @@ internal fun DailyReportDocumentScreen(report: DailyReport?, aiReport: AiDailyRe
                         style = MaterialTheme.typography.headlineLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
+                }
+                report.incomeCents?.let { income ->
+                    DocumentHeading("当日总收入")
+                    Text(formatCurrency(income), style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.primary)
+                    report.totalCents?.let { expenses ->
+                        DocumentHeading("当日结余")
+                        Text(formatCurrency(income - expenses), style = MaterialTheme.typography.headlineLarge)
+                    }
                 }
                 if (report.topExpenses.isNotBlank()) {
                     DocumentHeading("最大三笔支出")
@@ -143,7 +153,7 @@ private fun DocumentHeading(label: String) {
 }
 
 @Composable
-private fun ReportPlaceholder(title: String, description: String) {
+internal fun ReportPlaceholder(title: String, description: String) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         LedgerPanel {
             Column(

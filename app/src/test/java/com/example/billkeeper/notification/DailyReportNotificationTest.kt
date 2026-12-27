@@ -7,6 +7,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DailyReportNotificationTest {
@@ -60,6 +62,19 @@ class DailyReportNotificationTest {
         val alertsOnly = ReportOptions(showTotal = false, showTop = false)
         assertEquals("分类预算超支\n餐饮超出 ¥3.00", reportNotificationText(report, alertsOnly))
         assertEquals("", reportNotificationText(report.copy(budgetAlerts = ""), alertsOnly))
-        assertEquals("", reportNotificationText(report, ReportOptions(false, false, false)))
+        assertEquals("", reportNotificationText(report, ReportOptions(false, false, false, false)))
+    }
+
+    @Test fun incomeIsIncludedOnlyWhenSelectedAndRecorded() {
+        val withIncome = report.copy(incomeCents = 2000L)
+        val incomeOnly = ReportOptions(false, false, false, true)
+        assertEquals("昨日总收入 ¥20.00", reportNotificationText(withIncome, incomeOnly))
+        assertEquals("昨日总支出 ¥35.00\n昨日总收入 ¥20.00\n昨日结余 ¥-15.00",
+            reportNotificationText(withIncome, incomeOnly.copy(showTotal = true)))
+        assertEquals("昨日总支出 ¥35.00",
+            reportNotificationText(withIncome, incomeOnly.copy(showTotal = true, showIncome = false)))
+        assertEquals("", reportNotificationText(report, incomeOnly))
+        assertFalse(ReportOptions(false, false, false, false).anyEnabled)
+        assertTrue(incomeOnly.anyEnabled)
     }
 }

@@ -29,13 +29,17 @@ class ReminderPreferences(context: Context) {
         get() = ReportOptions(
             showTotal = preferences.getBoolean("report_total", true),
             showTop = preferences.getBoolean("report_top", true),
-            showBudget = preferences.getBoolean("report_budget", true)
+            showBudget = preferences.getBoolean("report_budget", true),
+            showIncome = preferences.getBoolean("report_income", true),
+            allExpensesForAi = preferences.getBoolean("report_all_expenses_for_ai", false)
         )
         set(value) {
             preferences.edit()
                 .putBoolean("report_total", value.showTotal)
                 .putBoolean("report_top", value.showTop)
                 .putBoolean("report_budget", value.showBudget)
+                .putBoolean("report_income", value.showIncome)
+                .putBoolean("report_all_expenses_for_ai", value.showTop && value.allExpensesForAi)
                 .apply()
         }
 

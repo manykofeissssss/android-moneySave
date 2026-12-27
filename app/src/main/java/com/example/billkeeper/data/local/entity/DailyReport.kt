@@ -10,5 +10,6 @@ data class DailyReport(
     val createdAt: Long,
     val totalCents: Long?,
     val topExpenses: String,
-    val budgetAlerts: String
+    val budgetAlerts: String,
+    val incomeCents: Long? = null
 )

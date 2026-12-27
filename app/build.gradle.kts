@@ -1,4 +1,4 @@
-﻿plugins {
+plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.billkeeper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "2.30"
+        versionCode = 8
+        versionName = "2.40"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

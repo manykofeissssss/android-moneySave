@@ -21,13 +21,13 @@ class AiPreferencesTest {
         preferences.clearKey()
         val secret = "test-only-secret-not-a-real-key"
         try {
-            val config = AiConfig(true, "https://example.com/v1", "model", "温柔陪伴", false)
+            val config = AiConfig(true, "https://example.com/v1", "model", "专业客观", false)
             preferences.save(config, secret)
             assertEquals(secret, AiPreferences(testContext).readKey())
             assertEquals(config, AiPreferences(testContext).config())
             val bytes = File(testContext.noBackupFilesDir, "ai_api_key").readBytes()
             assertFalse(bytes.toString(Charsets.UTF_8).contains(secret))
-            preferences.save(config.copy(style = "简洁直接"), "")
+            preferences.save(config.copy(style = "幽默"), "")
             assertEquals(secret, preferences.readKey())
             preferences.clearKey()
             assertNull(preferences.readKey())

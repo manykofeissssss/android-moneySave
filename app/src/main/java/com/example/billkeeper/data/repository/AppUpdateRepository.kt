@@ -1,5 +1,8 @@
 package com.example.billkeeper.data.repository
 
+import com.example.billkeeper.diagnostics.Area
+import com.example.billkeeper.diagnostics.DebugLog
+
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -83,15 +86,22 @@ internal object AppUpdateRepository {
                 connection.readTimeout = 5_000
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
                 connection.setRequestProperty("User-Agent", "BillKeeper-Android")
-                if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+                if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                    DebugLog.warn(Area.UPDATE, "检查更新失败（${connection.responseCode}）")
+                    return@withContext null
+                }
                 val json = connection.inputStream.bufferedReader().use { it.readText() }
-                parseAppUpdate(json, installedVersion)
+                parseAppUpdate(json, installedVersion).also {
+                    DebugLog.info(Area.UPDATE, if (it == null) "未发现可用更新" else "发现新版本")
+                }
             } finally {
                 connection.disconnect()
             }
         } catch (_: IOException) {
+            DebugLog.warn(Area.UPDATE, "检查更新时网络异常")
             null
         } catch (_: SecurityException) {
+            DebugLog.warn(Area.UPDATE, "系统拒绝检查更新")
             null
         }
     }

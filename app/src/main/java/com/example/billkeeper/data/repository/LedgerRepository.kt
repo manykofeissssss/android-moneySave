@@ -1,8 +1,14 @@
 package com.example.billkeeper.data.repository
 
 import androidx.room.withTransaction
+import com.example.billkeeper.diagnostics.Area
+import com.example.billkeeper.diagnostics.DebugLog
+import com.example.billkeeper.diagnostics.timeDatabase
+import com.example.billkeeper.diagnostics.timedQuery
+import kotlinx.coroutines.CancellationException
 import com.example.billkeeper.data.local.entity.AiDailyReport
 import com.example.billkeeper.domain.report.aiReportInput
+import com.example.billkeeper.domain.report.aiReportText
 import com.example.billkeeper.domain.report.reportOptionsMask
 import com.example.billkeeper.data.local.db.AppDatabase
 import com.example.billkeeper.data.local.entity.BillItem
@@ -40,10 +46,10 @@ class LedgerRepository(private val db: AppDatabase) {
         keyword: String = ""
     ): Flow<List<LedgerEntry>> = db.ledgerQueryDao().search(
         startMs, endExclusiveMs, minCents, maxCents, isIncome, category, keyword
-    )
+    ).timedQuery("账单搜索")
 
     fun amountsBetween(startMs: Long, endExclusiveMs: Long): Flow<List<DatedAmount>> =
-        db.ledgerQueryDao().amountsBetween(startMs, endExclusiveMs)
+        db.ledgerQueryDao().amountsBetween(startMs, endExclusiveMs).timedQuery("收支趋势查询")
 
     fun observeDailyReports(): Flow<List<DailyReport>> = db.dailyReportDao().observeAll()
 
@@ -66,23 +72,33 @@ class LedgerRepository(private val db: AppDatabase) {
             aiReportInput(date, options, includeNotes,
                 db.billDao().getBillsSnapshot(window.dayStart, window.endExclusive),
                 if (options.showBudget) db.monthlyBudgetDao().getByMonth(date.year, date.monthValue) else emptyList(),
-                if (options.showBudget) db.billDao().getCategoryTotalsSnapshot(window.monthStart, window.endExclusive) else emptyList())
+                if (options.showBudget) db.billDao().getCategoryTotalsSnapshot(window.monthStart, window.endExclusive) else emptyList(),
+                if (options.showIncome) db.incomeDao().getIncomesSnapshot(window.dayStart, window.endExclusive) else emptyList())
         }
 
     suspend fun getOrCreateDailyReport(
         date: LocalDate,
         options: ReportOptions,
         zoneId: ZoneId = ZoneId.systemDefault(),
-        aiIncludeNotes: Boolean? = null
+        aiIncludeNotes: Boolean? = null,
+        onStage: ((String) -> Unit)? = null
     ): DailyReport? = db.withTransaction {
         val reports = db.dailyReportDao()
         // Retries must use the original document, even after bills or preferences change.
-        reports.getByDate(date.toString())?.let { return@withTransaction it }
+        reports.getByDate(date.toString())?.let {
+            DebugLog.info(Area.REPORT, "复用已保存的本地简报")
+            return@withTransaction it
+        }
         if (!options.anyEnabled) return@withTransaction null
 
         val window = ReportWindow(date, zoneId)
         val bills = db.billDao().getBillsSnapshot(window.dayStart, window.endExclusive)
-        if (bills.isEmpty()) return@withTransaction null
+        val incomes = if (options.showIncome) {
+            db.incomeDao().getIncomesSnapshot(window.dayStart, window.endExclusive)
+        } else emptyList()
+        val incomeStatus = if (options.showIncome) "收入 ${incomes.size} 笔" else "未统计收入"
+        DebugLog.info(Area.REPORT, "支出 ${bills.size} 笔，$incomeStatus")
+        if (bills.isEmpty() && incomes.isEmpty()) return@withTransaction null
         val budgets = if (options.showBudget) {
             db.monthlyBudgetDao().getByMonth(date.year, date.monthValue)
         } else emptyList()
@@ -90,11 +106,18 @@ class LedgerRepository(private val db: AppDatabase) {
             db.billDao().getCategoryTotalsSnapshot(window.monthStart, window.endExclusive)
         } else emptyList()
 
-        val report = buildDailyReport(date, options, bills, budgets, monthToDate) ?: return@withTransaction null
+        onStage?.invoke("查询收支和预算")
+        val report = buildDailyReport(date, options, bills, budgets, monthToDate, incomes = incomes) ?: return@withTransaction null
+        onStage?.invoke("统计收入和支出")
         reports.insert(report)
+        onStage?.invoke("保存本地简报")
         if (aiIncludeNotes != null) {
-            aiReportInput(date, options, aiIncludeNotes, bills, budgets, monthToDate)?.let { input ->
+            val input = aiReportText(report, options, aiIncludeNotes, bills, incomes)
+            onStage?.invoke("整理 AI 输入")
+            if (input.length <= MAX_AI_INPUT_CHARS) {
                 db.aiDailyReportDao().insert(AiDailyReport(date.toString(), input, reportOptionsMask(options), aiIncludeNotes))
+            } else {
+                DebugLog.warn(Area.REPORT, "输入超出长度限制，跳过 AI 请求")
             }
         }
         report
@@ -110,13 +133,22 @@ class LedgerRepository(private val db: AppDatabase) {
         )
     }
 
-    suspend fun insertBill(bill: BillItem) = db.billDao().insert(bill)
-    suspend fun updateBill(bill: BillItem) = db.billDao().update(bill)
-    suspend fun deleteBill(bill: BillItem) = db.billDao().delete(bill)
+    private suspend fun <T> writeEntry(action: String, block: suspend () -> T): T = try {
+        timeDatabase(action) { block() }.also { DebugLog.info(Area.LEDGER, "${action}完成") }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        DebugLog.error(Area.DATABASE, "${action}失败（${e.javaClass.simpleName}）")
+        throw e
+    }
+
+    suspend fun insertBill(bill: BillItem) = writeEntry("新增支出") { db.billDao().insert(bill) }
+    suspend fun updateBill(bill: BillItem) = writeEntry("修改支出") { db.billDao().update(bill) }
+    suspend fun deleteBill(bill: BillItem) = writeEntry("删除支出") { db.billDao().delete(bill) }
     suspend fun getBillById(id: Int) = db.billDao().getById(id)
 
     fun getBillsByMonth(startMs: Long, endMs: Long): Flow<List<BillItem>> =
-        db.billDao().getByMonth(startMs, endMs)
+        db.billDao().getByMonth(startMs, endMs).timedQuery("月度支出")
 
     fun getBillsByCategoryAndMonth(category: String, startMs: Long, endMs: Long): Flow<List<BillItem>> =
         db.billDao().getByCategoryAndMonth(category, startMs, endMs)
@@ -125,10 +157,10 @@ class LedgerRepository(private val db: AppDatabase) {
         db.billDao().getByMonth(startMs, endExclusiveMs)
 
     fun getTotalExpenseByMonth(startMs: Long, endMs: Long): Flow<Long> =
-        db.billDao().getTotalExpenseByMonth(startMs, endMs)
+        db.billDao().getTotalExpenseByMonth(startMs, endMs).timedQuery("上月支出合计")
 
     fun getCategorySummaryByMonth(startMs: Long, endMs: Long): Flow<List<CategorySummary>> =
-        db.billDao().getCategorySummaryByMonth(startMs, endMs)
+        db.billDao().getCategorySummaryByMonth(startMs, endMs).timedQuery("支出分类汇总")
 
     val allIncomes: Flow<List<IncomeItem>> = db.incomeDao().getAll()
     val totalIncome: Flow<Long> = db.incomeDao().getTotalIncome()
@@ -159,16 +191,16 @@ class LedgerRepository(private val db: AppDatabase) {
         category: String
     ) = db.monthlyBudgetDao().delete(year, month, category)
 
-    suspend fun insertIncome(income: IncomeItem) = db.incomeDao().insert(income)
-    suspend fun updateIncome(income: IncomeItem) = db.incomeDao().update(income)
-    suspend fun deleteIncome(income: IncomeItem) = db.incomeDao().delete(income)
+    suspend fun insertIncome(income: IncomeItem) = writeEntry("新增收入") { db.incomeDao().insert(income) }
+    suspend fun updateIncome(income: IncomeItem) = writeEntry("修改收入") { db.incomeDao().update(income) }
+    suspend fun deleteIncome(income: IncomeItem) = writeEntry("删除收入") { db.incomeDao().delete(income) }
     suspend fun getIncomeById(id: Int) = db.incomeDao().getById(id)
 
     fun getIncomesByMonth(startMs: Long, endMs: Long): Flow<List<IncomeItem>> =
-        db.incomeDao().getByMonth(startMs, endMs)
+        db.incomeDao().getByMonth(startMs, endMs).timedQuery("月度收入")
 
     fun getIncomeSummaryByMonth(startMs: Long, endMs: Long): Flow<List<CategorySummary>> =
-        db.incomeDao().getSourceSummaryByMonth(startMs, endMs)
+        db.incomeDao().getSourceSummaryByMonth(startMs, endMs).timedQuery("收入来源汇总")
 
     fun getIncomesBetween(startMs: Long, endExclusiveMs: Long): Flow<List<IncomeItem>> =
         db.incomeDao().getByMonth(startMs, endExclusiveMs)

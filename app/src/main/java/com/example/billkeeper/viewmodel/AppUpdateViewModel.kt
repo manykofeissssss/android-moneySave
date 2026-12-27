@@ -12,6 +12,8 @@ import com.example.billkeeper.BuildConfig
 import com.example.billkeeper.data.repository.AppUpdate
 import com.example.billkeeper.data.repository.AppUpdateRepository
 import com.example.billkeeper.data.repository.DownloadResult
+import com.example.billkeeper.diagnostics.Area
+import com.example.billkeeper.diagnostics.DebugLog
 import com.example.billkeeper.data.repository.downloadUpdate
 import com.example.billkeeper.data.repository.isNewerVersion
 import java.util.concurrent.TimeUnit
@@ -111,6 +113,12 @@ internal class AppUpdateViewModel(application: Application) : AndroidViewModel(a
         submitting = true
         viewModelScope.launch {
             val result = downloadUpdate(getApplication(), release)
+            when (result) {
+                DownloadResult.STARTED -> DebugLog.info(Area.UPDATE, "已提交系统下载任务")
+                DownloadResult.IN_PROGRESS -> DebugLog.info(Area.UPDATE, "安装包下载中")
+                DownloadResult.ALREADY_DOWNLOADED -> DebugLog.info(Area.UPDATE, "安装包已下载")
+                DownloadResult.FAILED -> DebugLog.error(Area.UPDATE, "提交下载失败")
+            }
             submitting = false
             if (result != DownloadResult.FAILED) update = null
             downloadResult = result

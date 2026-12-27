@@ -50,6 +50,7 @@ import com.example.billkeeper.ui.shared.EditIncomeDialog
 import com.example.billkeeper.ui.theme.ledgerAmountColor
 import com.example.billkeeper.viewmodel.AppUpdateViewModel
 import com.example.billkeeper.viewmodel.LedgerViewModel
+import com.example.billkeeper.viewmodel.MonthlyReportViewModel
 import java.time.YearMonth
 import kotlinx.coroutines.launch
 
@@ -57,6 +58,9 @@ import kotlinx.coroutines.launch
 internal fun HomeScreen(
     vm: LedgerViewModel,
     updateViewModel: AppUpdateViewModel,
+    monthlyViewModel: MonthlyReportViewModel,
+    allowMonthPrompt: Boolean,
+    onOpenMonth: (YearMonth?) -> Unit,
     snackbarHostState: SnackbarHostState,
     onOpenMoreFeatures: () -> Unit,
     onOpenCategoryExpenses: (String) -> Unit
@@ -159,9 +163,14 @@ internal fun HomeScreen(
         }
     }
 
+    val free = !quickEntry && billToEdit == null && incomeToEdit == null
+    if (allowMonthPrompt) {
+        MonthlyPrompt(monthlyViewModel, free, onOpenMonth)
+    }
     AppUpdatePrompt(
         vm = updateViewModel,
-        canShowDialog = pagerState.currentPage == 0 && !quickEntry && billToEdit == null && incomeToEdit == null,
+        canShowDialog = allowMonthPrompt && pagerState.currentPage == 0 && free &&
+            !monthlyViewModel.checking && monthlyViewModel.offer == null,
         snackbarHostState = snackbarHostState
     )
 

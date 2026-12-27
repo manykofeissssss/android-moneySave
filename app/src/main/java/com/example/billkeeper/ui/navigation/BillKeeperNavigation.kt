@@ -38,7 +38,10 @@ import com.example.billkeeper.background.AppearanceSettings
 import com.example.billkeeper.background.BackgroundPreferences
 import com.example.billkeeper.ui.background.BackgroundSettingsScreen
 import com.example.billkeeper.ui.screen.AppUpdateSettingsScreen
+import com.example.billkeeper.ui.screen.FeedbackScreen
+import com.example.billkeeper.ui.screen.UpdateDownloadNotice
 import com.example.billkeeper.ui.screen.DailyLedgerScreen
+import com.example.billkeeper.ui.screen.DefaultNotesScreen
 import com.example.billkeeper.ui.screen.DailyReportSettingsScreen
 import com.example.billkeeper.ui.screen.MonthlyReportsScreen
 import com.example.billkeeper.ui.screen.MonthlyDocumentScreen
@@ -97,7 +100,9 @@ fun BillKeeperNavigation(
         Unit
     }
     val top = backStack.lastOrNull() as? AppDestination
+    UpdateDownloadNotice(updateViewModel, snackbarHostState)
     DisposableEffect(top) {
+        if (top != AppUpdateSettingsDestination) updateViewModel.leaveSettings()
         if (top != null) pageTimer.onDestination(view, top.performanceName)
         onDispose { }
     }
@@ -152,11 +157,13 @@ fun BillKeeperNavigation(
                         onOpenLedgerTrend = { navigate(LedgerTrendDestination) },
                         onOpenDailyLedger = { navigate(DailyLedgerDestination) },
                         onOpenRecurringEntries = { navigate(RecurringEntriesDestination) },
+                        onOpenDefaultNotes = { navigate(DefaultNotesDestination) },
                         onOpenReminderSettings = { navigate(ReminderSettingsDestination) },
                         onOpenDailyReport = { navigate(DailyReportSettingsDestination) },
                         onOpenAppearanceSettings = { navigate(AppearanceSettingsDestination) },
                         updateFrequencyLabel = updateViewModel.frequency.label,
                         onOpenUpdateSettings = { navigate(AppUpdateSettingsDestination) },
+                        onOpenFeedback = { navigate(FeedbackDestination) },
                         onOpenDeveloper = { navigate(DeveloperDestination) },
                         onOpenCurrentFunds = { navigate(CurrentFundsDestination) }
                     )
@@ -196,6 +203,11 @@ fun BillKeeperNavigation(
                     snackbarHostState = snackbarHostState
                 ) {
                     RecurringEntryScreen(recurringEntryViewModel)
+                }
+            }
+            entry<DefaultNotesDestination> {
+                FeaturePageScaffold("默认备注", navigateBack, snackbarHostState) {
+                    DefaultNotesScreen()
                 }
             }
             entry<ReminderSettingsDestination> {
@@ -246,10 +258,12 @@ fun BillKeeperNavigation(
             }
             entry<AppUpdateSettingsDestination> {
                 FeaturePageScaffold("版本更新", navigateBack, snackbarHostState) {
-                    AppUpdateSettingsScreen(
-                        frequency = updateViewModel.frequency,
-                        onSelect = updateViewModel::selectFrequency
-                    )
+                    AppUpdateSettingsScreen(updateViewModel) { navigate(FeedbackDestination) }
+                }
+            }
+            entry<FeedbackDestination> {
+                FeaturePageScaffold("改进建议", navigateBack, snackbarHostState, "返回上一页") {
+                    FeedbackScreen(snackbarHostState)
                 }
             }
             entry<DeveloperDestination> {

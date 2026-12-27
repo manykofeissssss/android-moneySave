@@ -16,12 +16,17 @@ private const val REPOSITORY = "manykofeissssss/android-moneySave"
 private const val LATEST_RELEASE = "https://api.github.com/repos/$REPOSITORY/releases/latest"
 private val releaseJson = Json { ignoreUnknownKeys = true }
 
+internal sealed interface UpdateCheck {
+    data object Current : UpdateCheck
+    data object Failed : UpdateCheck
+}
+
 internal data class AppUpdate(
     val tag: String,
     val notes: String,
     val downloadUrl: String,
     val sizeBytes: Long
-)
+) : UpdateCheck
 
 @Serializable
 private data class Release(
@@ -59,50 +64,59 @@ internal fun isNewerVersion(tag: String, installedVersion: String): Boolean {
     return false
 }
 
-internal fun parseAppUpdate(json: String, installedVersion: String): AppUpdate? {
+internal fun parseAppUpdate(json: String, installedVersion: String): UpdateCheck {
     val release = try {
         releaseJson.decodeFromString<Release>(json)
     } catch (_: IllegalArgumentException) {
-        return null
+        return UpdateCheck.Failed
     }
-    if (release.draft || release.prerelease || !isNewerVersion(release.tag, installedVersion)) return null
+    if (release.draft || release.prerelease ||
+        versionParts(release.tag) == null || versionParts(installedVersion) == null
+    ) return UpdateCheck.Failed
+    if (!isNewerVersion(release.tag, installedVersion)) return UpdateCheck.Current
 
     // Only accept direct APK links belonging to this repository and this exact tag.
     val base = "https://github.com/$REPOSITORY/releases/download/${release.tag}/"
     val apks = release.assets.filter {
         it.state == "uploaded" && it.size > 0 && apkPattern.matches(it.name) && it.url == base + it.name
     }
-    val asset = apks.firstOrNull { it.name == "app-release.apk" } ?: apks.singleOrNull() ?: return null
+    val asset = apks.firstOrNull { it.name == "app-release.apk" } ?: apks.singleOrNull()
+        ?: return UpdateCheck.Failed
     return AppUpdate(release.tag, release.body.orEmpty().trim(), asset.url, asset.size)
 }
 
 internal object AppUpdateRepository {
-    suspend fun check(installedVersion: String): AppUpdate? = withContext(Dispatchers.IO) {
+    suspend fun check(installedVersion: String): UpdateCheck = withContext(Dispatchers.IO) {
         try {
             val connection = URL(LATEST_RELEASE).openConnection() as HttpURLConnection
             try {
                 connection.instanceFollowRedirects = false
+                connection.useCaches = false
                 connection.connectTimeout = 5_000
                 connection.readTimeout = 5_000
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
                 connection.setRequestProperty("User-Agent", "BillKeeper-Android")
                 if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                     DebugLog.warn(Area.UPDATE, "检查更新失败（${connection.responseCode}）")
-                    return@withContext null
+                    return@withContext UpdateCheck.Failed
                 }
                 val json = connection.inputStream.bufferedReader().use { it.readText() }
                 parseAppUpdate(json, installedVersion).also {
-                    DebugLog.info(Area.UPDATE, if (it == null) "未发现可用更新" else "发现新版本")
+                    when (it) {
+                        is AppUpdate -> DebugLog.info(Area.UPDATE, "发现新版本")
+                        UpdateCheck.Current -> DebugLog.info(Area.UPDATE, "暂无新版本")
+                        UpdateCheck.Failed -> DebugLog.warn(Area.UPDATE, "版本信息或安装包无效")
+                    }
                 }
             } finally {
                 connection.disconnect()
             }
         } catch (_: IOException) {
             DebugLog.warn(Area.UPDATE, "检查更新时网络异常")
-            null
+            UpdateCheck.Failed
         } catch (_: SecurityException) {
             DebugLog.warn(Area.UPDATE, "系统拒绝检查更新")
-            null
+            UpdateCheck.Failed
         }
     }
 }

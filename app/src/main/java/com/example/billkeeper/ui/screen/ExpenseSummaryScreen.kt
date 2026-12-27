@@ -61,7 +61,6 @@ import com.example.billkeeper.ui.shared.CategoryRow
 import com.example.billkeeper.ui.shared.LedgerEntryForm
 import com.example.billkeeper.ui.shared.PocketBook
 import com.example.billkeeper.ui.theme.EXPENSE_CATEGORIES
-import com.example.billkeeper.ui.theme.INCOME_SOURCES
 import com.example.billkeeper.ui.theme.LedgerIcon
 import com.example.billkeeper.ui.theme.LedgerPanel
 import com.example.billkeeper.viewmodel.BudgetProgressUi
@@ -503,7 +502,7 @@ internal fun QuickEntrySheet(
     vm: LedgerViewModel,
     onDismiss: () -> Unit
 ) {
-    var selectedType by remember { mutableIntStateOf(0) }
+    var selectedType by rememberSaveable { mutableIntStateOf(0) }
     val entryTypes = listOf("支出", "收入")
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -538,8 +537,7 @@ internal fun QuickEntrySheet(
             if (selectedType == 0) {
                 LedgerEntryForm(
                     title = "今日支出",
-                    optionLabel = "类别",
-                    options = EXPENSE_CATEGORIES,
+                    isIncome = false,
                     actionColor = MaterialTheme.colorScheme.primary,
                     allowDateSelection = false,
                     showTitle = false,
@@ -551,8 +549,7 @@ internal fun QuickEntrySheet(
             } else {
                 LedgerEntryForm(
                     title = "今日收入",
-                    optionLabel = "来源",
-                    options = INCOME_SOURCES,
+                    isIncome = true,
                     actionColor = MaterialTheme.colorScheme.primary,
                     allowDateSelection = false,
                     showTitle = false,

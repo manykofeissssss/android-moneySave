@@ -24,6 +24,9 @@ data object LedgerTrendDestination : AppDestination
 data object RecurringEntriesDestination : AppDestination
 
 @Serializable
+data object DefaultNotesDestination : AppDestination
+
+@Serializable
 data object ReminderSettingsDestination : AppDestination
 
 @Serializable
@@ -46,6 +49,9 @@ data object AppearanceSettingsDestination : AppDestination
 
 @Serializable
 data object AppUpdateSettingsDestination : AppDestination
+
+@Serializable
+data object FeedbackDestination : AppDestination
 
 @Serializable
 data object DeveloperDestination : AppDestination
@@ -74,6 +80,7 @@ internal val AppDestination.performanceName: String get() = when (this) {
     LedgerSearchDestination -> "账单搜索"
     LedgerTrendDestination -> "收支趋势"
     RecurringEntriesDestination -> "周期记账"
+    DefaultNotesDestination -> "默认备注"
     ReminderSettingsDestination -> "记账提醒"
     DailyReportSettingsDestination -> "简报推送"
     MonthlyReportsDestination -> "月度报告"
@@ -82,6 +89,7 @@ internal val AppDestination.performanceName: String get() = when (this) {
     is DailyReportDocumentDestination -> "简报详情"
     AppearanceSettingsDestination -> "外观设置"
     AppUpdateSettingsDestination -> "版本更新"
+    FeedbackDestination -> "改进建议"
     DeveloperDestination -> "开发者工具"
     PerformanceDestination -> "性能监测"
     is LogDestination -> if (aiOnly) "AI 调试" else "运行日志"

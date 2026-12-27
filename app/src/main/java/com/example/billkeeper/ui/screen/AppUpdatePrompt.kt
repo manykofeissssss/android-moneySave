@@ -33,15 +33,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.billkeeper.BuildConfig
+import com.example.billkeeper.data.repository.AppUpdate
 import com.example.billkeeper.data.repository.DownloadResult
+import com.example.billkeeper.data.repository.UpdateCheck
 import com.example.billkeeper.ui.theme.LedgerPanel
 import com.example.billkeeper.viewmodel.AppUpdateViewModel
 import com.example.billkeeper.viewmodel.UpdateFrequency
 
 @Composable
 internal fun AppUpdateSettingsScreen(
-    frequency: UpdateFrequency,
-    onSelect: (UpdateFrequency) -> Unit
+    vm: AppUpdateViewModel,
+    onFeedback: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -73,10 +75,10 @@ internal fun AppUpdateSettingsScreen(
                         color = MaterialTheme.colorScheme.outlineVariant
                     )
                 }
-                val selected = option == frequency
+                val selected = option == vm.frequency
                 Row(
                     modifier = Modifier.fillMaxWidth()
-                        .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(option) })
+                        .selectable(selected = selected, role = Role.RadioButton, onClick = { vm.selectFrequency(option) })
                         .padding(horizontal = 18.dp, vertical = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -101,6 +103,45 @@ internal fun AppUpdateSettingsScreen(
                 }
             }
         }
+        Button(
+            onClick = vm::checkManually,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            enabled = !vm.checkingManually && !vm.submitting
+        ) {
+            Text(if (vm.checkingManually) "正在检查…" else "检查更新")
+        }
+    }
+
+    when (val result = vm.manualResult) {
+        null -> Unit
+        is AppUpdate -> AvailableUpdateDialog(result, vm)
+        UpdateCheck.Current -> AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = vm::dismiss,
+            title = { Text("暂无新版本") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("当前版本 v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary)
+                    Text("你正在使用最新版本。有什么希望我们改进的地方吗？")
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    vm.dismiss()
+                    onFeedback()
+                }) { Text("提出改进建议") }
+            },
+            dismissButton = { TextButton(onClick = vm::dismiss) { Text("关闭") } }
+        )
+        UpdateCheck.Failed -> AlertDialog(
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = vm::dismiss,
+            title = { Text("检查更新失败") },
+            text = { Text("暂时无法获取最新版本信息，请检查网络连接或稍后重试。") },
+            confirmButton = { Button(onClick = vm::checkManually) { Text("重新检查") } },
+            dismissButton = { TextButton(onClick = vm::dismiss) { Text("取消") } }
+        )
     }
 }
 
@@ -114,11 +155,17 @@ internal val UpdateFrequency.label: String
 @Composable
 internal fun AppUpdatePrompt(
     canShowDialog: Boolean,
-    snackbarHostState: SnackbarHostState,
     vm: AppUpdateViewModel
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.checkOnStart() }
+    val update = vm.update ?: return
+    if (!canShowDialog) return
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onPromptShown(update) }
+    AvailableUpdateDialog(update, vm)
+}
 
+@Composable
+internal fun UpdateDownloadNotice(vm: AppUpdateViewModel, snackbarHostState: SnackbarHostState) {
     val result = vm.downloadResult
     LaunchedEffect(result) {
         val message = when (result) {
@@ -131,9 +178,10 @@ internal fun AppUpdatePrompt(
         vm.clearResult()
     }
 
-    val update = vm.update ?: return
-    if (!canShowDialog) return
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onPromptShown(update) }
+}
+
+@Composable
+private fun AvailableUpdateDialog(update: AppUpdate, vm: AppUpdateViewModel) {
     val size = Formatter.formatShortFileSize(LocalContext.current, update.sizeBytes)
     AlertDialog(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -157,7 +205,7 @@ internal fun AppUpdatePrompt(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (result == DownloadResult.FAILED) {
+                if (vm.downloadResult == DownloadResult.FAILED) {
                     Text("无法启动下载，请检查系统下载管理器后重试。", color = MaterialTheme.colorScheme.error)
                 }
             }

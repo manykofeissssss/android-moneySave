@@ -5,7 +5,6 @@ import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AppUpdateTest {
@@ -89,7 +88,7 @@ class AppUpdateTest {
     fun newerRelease_selectsOfficialApkAndReturnsDisplayDetails() {
         val assets = listOf("checksums.txt", "other.apk", "app-release.apk")
             .joinToString(",") { asset("v2.00", it) }
-        val update = requireNotNull(parseAppUpdate(release(assets = assets), "1.4.0"))
+        val update = parseAppUpdate(release(assets = assets), "1.4.0") as AppUpdate
 
         assertEquals("v2.00", update.tag)
         assertEquals("更新提醒", update.notes)
@@ -100,28 +99,27 @@ class AppUpdateTest {
     @Test
     fun numericSegments_handleLeadingZerosTrailingZerosAndDoubleDigits() {
         for (installed in listOf("2.0", "2.00", "2.0.0", "2.1")) {
-            assertNull(installed, parseAppUpdate(release(), installed))
+            assertEquals(installed, UpdateCheck.Current, parseAppUpdate(release(), installed))
         }
-        assertEquals("v2.10", parseAppUpdate(release("v2.10"), "2.9")?.tag)
-        assertEquals("2.0.1", parseAppUpdate(release("2.0.1"), "2.00")?.tag)
+        assertEquals("v2.10", (parseAppUpdate(release("v2.10"), "2.9") as AppUpdate).tag)
+        assertEquals("2.0.1", (parseAppUpdate(release("2.0.1"), "2.00") as AppUpdate).tag)
     }
 
     @Test
     fun singleRenamedApk_isUsableEvenWithoutReleaseNotes() {
         val json = release(assets = asset("v2.00", "BillKeeper.apk"))
             .replace("\"  更新提醒  \"", "null")
-        val update = requireNotNull(parseAppUpdate(json, "1.4.0"))
+        val update = parseAppUpdate(json, "1.4.0") as AppUpdate
         assertEquals("", update.notes)
         assertEquals("$downloads/v2.00/BillKeeper.apk", update.downloadUrl)
     }
 
     @Test
-    fun draftsPreviewsAndMalformedResponses_areIgnored() {
-        assertNull(parseAppUpdate(release(draft = true), "1.4.0"))
-        assertNull(parseAppUpdate(release(prerelease = true), "1.4.0"))
-        assertNull(parseAppUpdate(release("v3.0-beta"), "1.4.0"))
-        assertNull(parseAppUpdate("{}", "1.4.0"))
-        assertNull(parseAppUpdate("{", "1.4.0"))
+    fun draftsPreviewsAndMalformedResponses_doNotReportCurrent() {
+        for (json in listOf(release(draft = true), release(prerelease = true), release("v3.0-beta"), "{}", "{")) {
+            assertEquals(UpdateCheck.Failed, parseAppUpdate(json, "1.4.0"))
+        }
+        assertEquals(UpdateCheck.Failed, parseAppUpdate(release(), "unknown"))
     }
 
     @Test
@@ -131,7 +129,7 @@ class AppUpdateTest {
             "", asset(tag, "notes.txt"), asset(tag, state = "starter"), asset(tag, size = 0),
             asset(tag, "arm.apk") + "," + asset(tag, "x86.apk")
         )) {
-            assertNull(assets, parseAppUpdate(release(assets = assets), "1.4.0"))
+            assertEquals(assets, UpdateCheck.Failed, parseAppUpdate(release(assets = assets), "1.4.0"))
         }
     }
 
@@ -144,7 +142,7 @@ class AppUpdateTest {
             expected.replace("v2.00", "v1.4.0")
         )) {
             val json = release(assets = asset("v2.00", url = url))
-            assertNull(url, parseAppUpdate(json, "1.4.0"))
+            assertEquals(url, UpdateCheck.Failed, parseAppUpdate(json, "1.4.0"))
         }
     }
 }

@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.billkeeper.BuildConfig
 import com.example.billkeeper.data.repository.AppUpdate
 import com.example.billkeeper.data.repository.AppUpdateRepository
+import com.example.billkeeper.data.repository.UpdateCheck
 import com.example.billkeeper.data.repository.DownloadResult
 import com.example.billkeeper.diagnostics.Area
 import com.example.billkeeper.diagnostics.DebugLog
@@ -45,13 +46,21 @@ internal enum class UpdateFrequency {
     }
 }
 
-internal class AppUpdateViewModel(application: Application) : AndroidViewModel(application) {
+internal class AppUpdateViewModel @JvmOverloads constructor(
+    application: Application,
+    private val check: suspend (String) -> UpdateCheck = AppUpdateRepository::check
+) : AndroidViewModel(application) {
     var update by mutableStateOf<AppUpdate?>(null)
         private set
     var submitting by mutableStateOf(false)
         private set
     var downloadResult by mutableStateOf<DownloadResult?>(null)
         private set
+    var manualResult by mutableStateOf<UpdateCheck?>(null)
+        private set
+    var checkingManually by mutableStateOf(false)
+        private set
+    private var manualJob: Job? = null
 
     private val preferences = application.getSharedPreferences("app_updates", Context.MODE_PRIVATE)
     private val lastShownAt get() = preferences.getLong(LAST_PROMPT_AT, 0L)
@@ -85,7 +94,7 @@ internal class AppUpdateViewModel(application: Application) : AndroidViewModel(a
     }
 
     fun checkOnStart() {
-        if (submitting) return
+        if (submitting || checkingManually || manualResult != null) return
         update = update?.takeIf { canPrompt(it) }
         if (!frequency.shouldCheck(lastShownAt, System.currentTimeMillis())) return
 
@@ -95,19 +104,41 @@ internal class AppUpdateViewModel(application: Application) : AndroidViewModel(a
         lastCheckAt = now
         update = null
         checkJob = viewModelScope.launch {
-            val release = AppUpdateRepository.check(BuildConfig.VERSION_NAME)
+            val release = check(BuildConfig.VERSION_NAME) as? AppUpdate
             update = release?.takeIf { canPrompt(it) }
         }
     }
 
+    // A manual check never reads or writes the automatic reminder timers.
+    fun checkManually() {
+        if (submitting || checkingManually) return
+        checkJob?.cancel()
+        update = null
+        manualResult = null
+        checkingManually = true
+        manualJob = viewModelScope.launch {
+            try {
+                manualResult = check(BuildConfig.VERSION_NAME)
+            } finally {
+                checkingManually = false
+            }
+        }
+    }
+
+    fun leaveSettings() {
+        manualJob?.cancel()
+        manualResult = null
+    }
+
     fun dismiss() {
         if (submitting) return
+        manualResult = null
         update = null
         downloadResult = null
     }
 
     fun download() {
-        val release = update ?: return
+        val release = (manualResult as? AppUpdate) ?: update ?: return
         if (submitting) return
         downloadResult = null
         submitting = true
@@ -120,7 +151,10 @@ internal class AppUpdateViewModel(application: Application) : AndroidViewModel(a
                 DownloadResult.FAILED -> DebugLog.error(Area.UPDATE, "提交下载失败")
             }
             submitting = false
-            if (result != DownloadResult.FAILED) update = null
+            if (result != DownloadResult.FAILED) {
+                update = null
+                manualResult = null
+            }
             downloadResult = result
         }
     }

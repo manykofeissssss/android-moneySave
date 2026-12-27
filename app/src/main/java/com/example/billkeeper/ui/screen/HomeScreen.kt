@@ -170,8 +170,7 @@ internal fun HomeScreen(
     AppUpdatePrompt(
         vm = updateViewModel,
         canShowDialog = allowMonthPrompt && pagerState.currentPage == 0 && free &&
-            !monthlyViewModel.checking && monthlyViewModel.offer == null,
-        snackbarHostState = snackbarHostState
+            !monthlyViewModel.checking && monthlyViewModel.offer == null
     )
 
     if (quickEntry) QuickEntrySheet(vm) { quickEntry = false }

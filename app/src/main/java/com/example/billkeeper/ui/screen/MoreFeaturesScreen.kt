@@ -16,6 +16,8 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.RateReview
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.billkeeper.diagnostics.DebugLog
@@ -44,11 +46,13 @@ fun MoreFeaturesScreen(
     onOpenLedgerTrend: () -> Unit,
     onOpenDailyLedger: () -> Unit,
     onOpenRecurringEntries: () -> Unit,
+    onOpenDefaultNotes: () -> Unit,
     onOpenReminderSettings: () -> Unit,
     onOpenDailyReport: () -> Unit,
     onOpenAppearanceSettings: () -> Unit,
     updateFrequencyLabel: String,
     onOpenUpdateSettings: () -> Unit,
+    onOpenFeedback: () -> Unit,
     onOpenDeveloper: () -> Unit,
     onOpenCurrentFunds: () -> Unit
 ) {
@@ -101,6 +105,13 @@ fun MoreFeaturesScreen(
         LedgerPanel {
             FeatureHeading("偏好设置")
             FeatureRow(
+                title = "默认备注",
+                description = "为支出分类和收入来源分别设置备注",
+                icon = Icons.Outlined.EditNote,
+                onClick = onOpenDefaultNotes
+            )
+            FeatureDivider()
+            FeatureRow(
                 title = "记账提醒",
                 description = "设置每日提醒时间与通知权限",
                 icon = Icons.Outlined.Notifications,
@@ -126,6 +137,13 @@ fun MoreFeaturesScreen(
                 description = updateFrequencyLabel,
                 icon = Icons.Outlined.SystemUpdate,
                 onClick = onOpenUpdateSettings
+            )
+            FeatureDivider()
+            FeatureRow(
+                title = "改进建议",
+                description = "分享你的想法，帮助我们改进",
+                icon = Icons.Outlined.RateReview,
+                onClick = onOpenFeedback
             )
             if (DebugLog.mode.collectAsStateWithLifecycle().value != LogMode.OFF) {
                 FeatureDivider()

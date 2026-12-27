@@ -1,9 +1,26 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
+}
+
+val feedbackProperties = Properties().apply {
+    val local = rootProject.file("local.properties")
+    if (local.isFile) local.inputStream().use { load(it) }
+}
+
+fun feedbackConfig(name: String): String =
+    providers.environmentVariable(name).orNull?.trim() ?: feedbackProperties.getProperty(name, "").trim()
+
+val feedbackUrl = feedbackConfig("FEEDBACK_SUPABASE_URL").trimEnd('/')
+val feedbackKey = feedbackConfig("FEEDBACK_SUPABASE_PUBLISHABLE_KEY")
+require(feedbackUrl.isEmpty() || feedbackUrl.matches(Regex("https://[a-z0-9-]+[.]supabase[.]co")))
+require(feedbackKey.isEmpty() || feedbackKey.matches(Regex("sb_publishable_[a-zA-Z0-9_-]+"))) {
+    "Only a Supabase publishable key may be included in the application."
 }
 
 android {
@@ -15,8 +32,10 @@ android {
         applicationId = "com.example.billkeeper"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "2.40"
+        versionCode = 9
+        versionName = "2.50"
+        buildConfigField("String", "FEEDBACK_URL", "\"${feedbackUrl}\"")
+        buildConfigField("String", "FEEDBACK_KEY", "\"${feedbackKey}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

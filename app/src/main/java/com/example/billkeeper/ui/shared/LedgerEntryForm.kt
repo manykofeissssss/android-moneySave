@@ -75,10 +75,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.billkeeper.data.model.CategorySummary
 import com.example.billkeeper.data.model.isValidYuanInput
 import com.example.billkeeper.data.model.parseYuanToCents
@@ -86,6 +88,7 @@ import com.example.billkeeper.ui.theme.EXPENSE_CATEGORIES
 import com.example.billkeeper.ui.theme.INCOME_SOURCES
 import com.example.billkeeper.ui.theme.LedgerPanel
 import com.example.billkeeper.ui.theme.ledgerCategoryColor
+import com.example.billkeeper.viewmodel.DefaultNotesViewModel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -114,8 +117,7 @@ internal fun <T> LedgerEntryPage(
         item(key = "form") {
             LedgerEntryForm(
                 title = if (isIncome) "收入金额" else "支出金额",
-                optionLabel = if (isIncome) "来源" else "类别",
-                options = if (isIncome) INCOME_SOURCES else EXPENSE_CATEGORIES,
+                isIncome = isIncome,
                 actionColor = colors.primary,
                 enableTimeSelection = true,
                 onSubmit = onSubmit
@@ -175,8 +177,7 @@ internal fun <T> LedgerEntryPage(
 @Composable
 fun LedgerEntryForm(
     title: String,
-    optionLabel: String,
-    options: List<String>,
+    isIncome: Boolean,
     actionColor: Color,
     allowDateSelection: Boolean = true,
     enableTimeSelection: Boolean = false,
@@ -184,13 +185,15 @@ fun LedgerEntryForm(
     onInputFocus: () -> Unit = {},
     onSubmit: (option: String, amountCents: Long, note: String, date: Long) -> Unit
 ) {
-    require(options.isNotEmpty()) { "Entry options must not be empty." }
-
-    var selectedOption by remember(options) { mutableStateOf(options.first()) }
+    val optionLabel = if (isIncome) "来源" else "类别"
+    val options = if (isIncome) INCOME_SOURCES else EXPENSE_CATEGORIES
+    val defaults: DefaultNotesViewModel = viewModel()
+    var selectedOption by rememberSaveable(isIncome) { mutableStateOf(options.first()) }
     var amountText by remember { mutableStateOf("") }
     var amountError by remember { mutableStateOf<String?>(null) }
-    var noteText by remember { mutableStateOf("") }
-    var expanded by remember { mutableStateOf(false) }
+    // null 表示未输入，空字符串表示手动删空。只有真正换分类才重置。
+    var noteInput by rememberSaveable(isIncome, selectedOption) { mutableStateOf<String?>(null) }
+    val preset = defaults.note(isIncome, selectedOption)
     var selectedDate by remember { mutableLongStateOf(todayStartOfDayMillis()) }
     var showDatePicker by remember { mutableStateOf(false) }
     var selectedTime by remember { mutableStateOf(LocalTime.now()) }
@@ -282,38 +285,7 @@ fun LedgerEntryForm(
                 )
             }
 
-            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-                EntryFieldRow(
-                    icon = Icons.Outlined.Category,
-                    label = optionLabel,
-                    modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                ) {
-                    Spacer(Modifier.weight(1f))
-                    Text(selectedOption, style = MaterialTheme.typography.bodyLarge)
-                    Icon(
-                        Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 6.dp).size(18.dp)
-                    )
-                }
-                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    options.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option) },
-                            trailingIcon = {
-                                if (option == selectedOption) {
-                                    Icon(Icons.Outlined.Check, contentDescription = "已选中", tint = colors.primary)
-                                }
-                            },
-                            onClick = {
-                                selectedOption = option
-                                expanded = false
-                            }
-                        )
-                    }
-                }
-            }
+            EntryOptionDropdown(optionLabel, options, selectedOption) { selectedOption = it }
 
             if (allowDateSelection) {
                 EntryFieldRow(
@@ -356,10 +328,14 @@ fun LedgerEntryForm(
 
             EntryFieldRow(icon = Icons.Outlined.EditNote, label = "备注", divider = false) {
                 BasicTextField(
-                    value = noteText,
-                    onValueChange = { noteText = it },
+                    value = noteInput.orEmpty(),
+                    onValueChange = { if (it != noteInput.orEmpty()) noteInput = it },
                     modifier = Modifier.weight(1f)
-                        .semantics { contentDescription = "备注（可选）" }
+                        .semantics {
+                            contentDescription = if (noteInput == null && preset.isNotEmpty()) {
+                                "备注，默认使用$preset"
+                            } else "备注（可选）"
+                        }
                         .onFocusChanged { if (it.isFocused) onInputFocus() },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         textAlign = TextAlign.End,
@@ -372,7 +348,16 @@ fun LedgerEntryForm(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp),
                             contentAlignment = Alignment.CenterEnd
                         ) {
-                            if (noteText.isEmpty()) {
+                            if (noteInput == null && preset.isNotEmpty()) {
+                                Text(
+                                    preset,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.onSurface.copy(alpha = 0.55f),
+                                    textAlign = TextAlign.End,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else if (noteInput == null) {
                                 Text("选填", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                             }
                             field()
@@ -398,9 +383,9 @@ fun LedgerEntryForm(
                         } else {
                             System.currentTimeMillis()
                         }
-                        onSubmit(selectedOption, amountCents, noteText.trim(), entryDate)
+                        onSubmit(selectedOption, amountCents, (noteInput ?: preset).trim(), entryDate)
                         amountText = ""
-                        noteText = ""
+                        noteInput = null
                         selectedDate = todayStartOfDayMillis()
                         selectedTime = LocalTime.now()
                     }
@@ -452,6 +437,50 @@ fun LedgerEntryForm(
             }
         ) {
             DatePicker(state = datePickerState)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EntryOptionDropdown(
+    label: String,
+    options: List<String>,
+    selected: String?,
+    divider: Boolean = true,
+    enabled: Boolean = true,
+    onSelected: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        EntryFieldRow(
+            icon = Icons.Outlined.Category,
+            label = label,
+            divider = divider,
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled)
+        ) {
+            Spacer(Modifier.weight(1f))
+            Text(selected ?: "请选择", style = MaterialTheme.typography.bodyLarge,
+                color = if (selected == null) colors.onSurfaceVariant else colors.onSurface)
+            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = colors.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp).size(18.dp))
+        }
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option) },
+                    trailingIcon = {
+                        if (option == selected) {
+                            Icon(Icons.Outlined.Check, contentDescription = "已选中", tint = colors.primary)
+                        }
+                    },
+                    onClick = {
+                        onSelected(option)
+                        expanded = false
+                    }
+                )
+            }
         }
     }
 }

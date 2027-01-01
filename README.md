@@ -176,16 +176,3 @@ cd android-moneySave
 | 后台任务如何执行？ | [周期任务](app/src/main/java/com/example/billkeeper/background/RecurringEntryWorker.kt) 通过 WorkManager 检查到期计划。[提醒调度](app/src/main/java/com/example/billkeeper/notification/ReminderScheduler.kt) 使用 AlarmManager 安排通知，并用 WorkManager 做延迟检查。 |
 | 新页面从哪里接入？ | [AppDestination](app/src/main/java/com/example/billkeeper/ui/navigation/AppDestination.kt) 定义导航目的地，[BillKeeperNavigation](app/src/main/java/com/example/billkeeper/ui/navigation/BillKeeperNavigation.kt) 管理返回栈和页面入口。[AppTheme](app/src/main/java/com/example/billkeeper/ui/theme/AppTheme.kt) 统一配色、字体与形状。 |
 | 数据存在哪里？ | 账单保存在本地 [Room 数据库](app/src/main/java/com/example/billkeeper/data/local/db/AppDatabase.kt) 中，版本升级使用显式迁移。[外观设置](app/src/main/java/com/example/billkeeper/background/BackgroundPreferences.kt) 使用 DataStore 保存主题和背景偏好，背景图片单独保存在本地。 |
-
-## 测试
-
-| 测试 | 覆盖内容 | 运行命令（PowerShell） |
-| --- | --- | --- |
-| [JVM 单元测试](app/src/test/java/com/example/billkeeper) | 金额精度、分页边界与页码选择、性能指标、筛选校验、跨年趋势、本地日期与夏令时边界、周期规则、提醒补发、简报汇总与预算超支、AI 输入隐私过滤、接口地址和响应解析、版本比较、更新提示频率和安装包筛选 | `.\gradlew.bat :app:testDebugUnitTest` |
-| [Android 仪器测试](app/src/androidTest/java/com/example/billkeeper) | Room 数据库迁移、手动分页与删除后的页码修正、每页数量保存、简报归档与原文保留、AI 快照与重复请求控制、Key 加密读写、跨表查询、收支统计、预算并发沿用和周期记账事务 | `.\gradlew.bat :app:connectedDebugAndroidTest` |
-
-仪器测试需要连接模拟器或真机。macOS 和 Linux 下将命令中的 `.\gradlew.bat` 换成 `sh ./gradlew`。
-
-## 后续计划
-
-- 将 `LedgerRepository` 拆分为接口、Room 实现和测试用的 `FakeLedgerRepository`。

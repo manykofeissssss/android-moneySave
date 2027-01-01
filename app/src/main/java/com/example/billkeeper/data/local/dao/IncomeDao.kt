@@ -32,6 +32,15 @@ interface IncomeDao {
     @Query("SELECT * FROM incomes WHERE date >= :startMs AND date < :endMs ORDER BY date DESC")
     fun getByMonth(startMs: Long, endMs: Long): Flow<List<IncomeItem>>
 
+    @Query("SELECT COUNT(*) FROM incomes WHERE date >= :startMs AND date < :endMs")
+    fun countByMonth(startMs: Long, endMs: Long): Flow<Int>
+
+    @Query("""
+        SELECT * FROM incomes WHERE date >= :startMs AND date < :endMs
+        ORDER BY date DESC, id DESC LIMIT :limit OFFSET :offset
+    """)
+    fun monthPage(startMs: Long, endMs: Long, limit: Int, offset: Int): Flow<List<IncomeItem>>
+
     @Query("SELECT source AS category, SUM(amountCents) AS totalCents FROM incomes WHERE date >= :startMs AND date < :endMs GROUP BY source ORDER BY totalCents DESC, source ASC")
     fun getSourceSummaryByMonth(startMs: Long, endMs: Long): Flow<List<CategorySummary>>
 

@@ -65,6 +65,8 @@ internal enum class Kind(val section: Section, val label: String, val limit: Lon
     MONTH(Section.REPORTS, "月报生成", 10000),
     AI(Section.REPORTS, "AI 请求", 10000),
     DB(Section.DATABASE, "数据读写", 100),
+    PAGING(Section.DATABASE, "明细分页", 100), // 保留旧分页日志的反序列化兼容性。
+    TAB(Section.UI, "首页切页", 600),
     MEMORY(Section.UI, "托管堆峰值", 80),
     PSS(Section.UI, "进程内存峰值", Long.MAX_VALUE),
     FRAME(Section.UI, "区间最慢帧", 32),
@@ -79,6 +81,7 @@ internal data class Metric(
     val total: Long = 0, val slow: Long = 0
 ) {
     val abnormal: Boolean get() = failed || when (kind) {
+        Kind.TAB -> value > kind.limit || slow > 0
         Kind.MEMORY -> total > 0 && value * 100 >= total * kind.limit
         else -> value > kind.limit
     }
@@ -86,6 +89,7 @@ internal data class Metric(
     val status: String get() = when {
         failed -> if (kind == Kind.REMINDER) "未提交" else "异常"
         !abnormal -> "正常"
+        kind == Kind.TAB && slow > 0 -> "存在慢帧"
         kind != Kind.REMINDER -> "超出阈值"
         value <= 30_000 -> "轻微延迟"
         value <= 300_000 -> "明显延迟"
@@ -182,7 +186,8 @@ internal fun <T> Flow<T>.timedQuery(label: String): Flow<T> = flow {
     try {
         this@timedQuery.collect { result ->
             if (waiting && token != null) {
-                DebugLog.metric(Metric(Kind.DB, elapsedMs(start), label, "订阅至首批结果，含排队时间"), token)
+                val count = if (result is List<*>) "，返回 ${result.size} 条" else ""
+                DebugLog.metric(Metric(Kind.DB, elapsedMs(start), label, "订阅至首批结果，含排队时间$count"), token)
             }
             waiting = false
             emit(result)

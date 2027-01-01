@@ -1,5 +1,6 @@
 package com.example.billkeeper.viewmodel
 
+import android.content.SharedPreferences
 import com.example.billkeeper.diagnostics.HomeReadiness
 
 import androidx.lifecycle.ViewModel
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -33,10 +35,28 @@ import java.time.ZoneId
 import java.util.Calendar
 import com.example.billkeeper.data.local.entity.MonthlyBudget
 
+// SQLite LIMIT -1 is the explicit "全部显示" option.
+internal const val SHOW_ALL = -1
+internal val entryPageSizes = listOf(10, 20, 30, 50, SHOW_ALL)
+private const val PAGE_SIZE_KEY = "entries_per_page"
+
+internal data class PageChoice(val size: Int = 20, val number: Int = 1) {
+    fun pageCount(total: Int) = if (size == SHOW_ALL || total == 0) 1 else (total - 1) / size + 1
+    fun bounded(total: Int) = copy(number = number.coerceIn(1, pageCount(total)))
+    val offset: Int get() = if (size == SHOW_ALL) 0 else (number - 1) * size
+}
+
+internal data class LedgerPage<T>(
+    val monthStart: Long,
+    val choice: PageChoice,
+    val total: Int,
+    val entries: List<T>
+)
+
 data class MonthlyUiState(
     val monthLabel: String,
-    val bills: List<BillItem>,
-    val incomes: List<IncomeItem>,
+    val billCount: Int,
+    val incomeCount: Int,
     val categorySummary: List<CategorySummary>,
     val totalExpenseCents: Long,
     val totalIncomeCents: Long,
@@ -68,7 +88,10 @@ data class LedgerSnackbarEvent(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
+class LedgerViewModel(
+    private val repo: LedgerRepository,
+    private val display: SharedPreferences? = null
+) : ViewModel() {
     private val homeReadiness = HomeReadiness()
     val allBills: StateFlow<List<BillItem>> = repo.allBills
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -132,9 +155,47 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
         monthRangeMillis(current.year, current.monthValue - 1)
     }
 
-    val monthlyBills: StateFlow<List<BillItem>> = monthRange.flatMapLatest { (start, endExclusive) ->
-        homeReadiness.observe("支出", repo.getBillsByMonth(start, endExclusive))
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val initialPage = PageChoice(
+        display?.getInt(PAGE_SIZE_KEY, 20)?.takeIf { it in entryPageSizes } ?: 20
+    )
+    private val billChoice = MutableStateFlow(initialPage)
+    private val incomeChoice = MutableStateFlow(initialPage)
+
+    internal fun setEntryPageSize(size: Int) {
+        if (size !in entryPageSizes || size == billChoice.value.size) return
+        display?.edit()?.putInt(PAGE_SIZE_KEY, size)?.apply()
+        billChoice.value = PageChoice(size)
+        incomeChoice.value = PageChoice(size)
+    }
+
+    internal fun selectBillPage(number: Int) {
+        billChoice.value = billChoice.value.copy(number = number).bounded(monthlyBills.value.total)
+    }
+
+    internal fun selectIncomePage(number: Int) {
+        incomeChoice.value = incomeChoice.value.copy(number = number).bounded(monthlyIncomes.value.total)
+    }
+
+    private fun <T> monthlyPage(
+        label: String,
+        choice: MutableStateFlow<PageChoice>,
+        count: (Long, Long) -> Flow<Int>,
+        query: (Long, Long, Int, Int) -> Flow<List<T>>
+    ): StateFlow<LedgerPage<T>> = monthRange.flatMapLatest { (start, end) ->
+        combine(count(start, end).distinctUntilChanged(), choice) { total, requested ->
+            val valid = requested.bounded(total)
+            // A deletion may remove the last page. Do not jump back to it on undo.
+            if (valid != requested) choice.compareAndSet(requested, valid)
+            total to valid
+        }.distinctUntilChanged().flatMapLatest { (total, page) ->
+            homeReadiness.observe(label, query(start, end, page.size, page.offset))
+                .map { LedgerPage(start, page, total, it) }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000),
+        LedgerPage(0L, initialPage, 0, emptyList()))
+
+    internal val monthlyBills = monthlyPage("支出", billChoice, repo::countBills, repo::billPage)
+    internal val monthlyIncomes = monthlyPage("收入", incomeChoice, repo::countIncomes, repo::incomePage)
 
     fun observeCategoryExpenses(
         category: String,
@@ -186,10 +247,6 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
         summary.sumOf { it.totalCents }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
-    val monthlyIncomes: StateFlow<List<IncomeItem>> = monthRange.flatMapLatest { (start, endExclusive) ->
-        homeReadiness.observe("收入", repo.getIncomesByMonth(start, endExclusive))
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     val monthlyIncomeSummary: StateFlow<List<CategorySummary>> = monthRange.flatMapLatest { (start, endExclusive) ->
         homeReadiness.observe("来源汇总", repo.getIncomeSummaryByMonth(start, endExclusive))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -212,15 +269,15 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
 
     val monthlyUiState: StateFlow<MonthlyUiState> = combine(
         monthLabel,
-        monthlyBills,
+        monthlyBills.map { it.total }.distinctUntilChanged(),
         monthlyCategorySummary,
-        monthlyIncomes,
+        monthlyIncomes.map { it.total }.distinctUntilChanged(),
         monthlyAmounts
     ) { label, bills, categorySummary, incomes, amounts ->
         MonthlyUiState(
             monthLabel = label,
-            bills = bills,
-            incomes = incomes,
+            billCount = bills,
+            incomeCount = incomes,
             categorySummary = categorySummary,
             totalExpenseCents = amounts.first,
             totalIncomeCents = amounts.second,
@@ -231,8 +288,8 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
         SharingStarted.WhileSubscribed(5000),
         MonthlyUiState(
             monthLabel = monthLabel.value,
-            bills = emptyList(),
-            incomes = emptyList(),
+            billCount = 0,
+            incomeCount = 0,
             categorySummary = emptyList(),
             totalExpenseCents = 0L,
             totalIncomeCents = 0L,
@@ -240,23 +297,21 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
         )
     )
 
-    fun goToPreviousMonth() {
-        val current = YearMonth.of(_selectedYear.value, _selectedMonth.value + 1).minusMonths(1)
-        _selectedYear.value = current.year
-        _selectedMonth.value = current.monthValue - 1
+    private fun selectMonth(month: YearMonth) {
+        if (_selectedYear.value == month.year && _selectedMonth.value == month.monthValue - 1) return
+        billChoice.value = PageChoice(billChoice.value.size)
+        incomeChoice.value = PageChoice(incomeChoice.value.size)
+        _selectedYear.value = month.year
+        _selectedMonth.value = month.monthValue - 1
     }
 
-    fun goToNextMonth() {
-        val current = YearMonth.of(_selectedYear.value, _selectedMonth.value + 1).plusMonths(1)
-        _selectedYear.value = current.year
-        _selectedMonth.value = current.monthValue - 1
-    }
+    fun goToPreviousMonth() =
+        selectMonth(YearMonth.of(_selectedYear.value, _selectedMonth.value + 1).minusMonths(1))
 
-    fun jumpToCurrentMonth() {
-        val now = YearMonth.now()
-        _selectedYear.value = now.year
-        _selectedMonth.value = now.monthValue - 1
-    }
+    fun goToNextMonth() =
+        selectMonth(YearMonth.of(_selectedYear.value, _selectedMonth.value + 1).plusMonths(1))
+
+    fun jumpToCurrentMonth() = selectMonth(YearMonth.now())
 
     private val _snackbarEvents = MutableSharedFlow<LedgerSnackbarEvent>()
     val snackbarEvents: SharedFlow<LedgerSnackbarEvent> = _snackbarEvents.asSharedFlow()
@@ -362,7 +417,8 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
         viewModelScope.launch {
             try {
                 repo.insertBill(BillItem(category = category, amountCents = amountCents, date = date, note = note))
-                selectMonthContaining(date)
+                selectMonth(yearMonthForMillis(date))
+                billChoice.value = PageChoice(billChoice.value.size)
                 _snackbarEvents.emit(LedgerSnackbarEvent("支出已记录"))
             } catch (e: Exception) {
                 _snackbarEvents.emit(LedgerSnackbarEvent("添加失败：${e.localizedMessage ?: "未知错误"}"))
@@ -403,7 +459,8 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
         viewModelScope.launch {
             try {
                 repo.insertIncome(IncomeItem(source = source, amountCents = amountCents, date = date, note = note))
-                selectMonthContaining(date)
+                selectMonth(yearMonthForMillis(date))
+                incomeChoice.value = PageChoice(incomeChoice.value.size)
                 _snackbarEvents.emit(LedgerSnackbarEvent("收入已记录"))
             } catch (e: Exception) {
                 _snackbarEvents.emit(LedgerSnackbarEvent("添加失败：${e.localizedMessage ?: "未知错误"}"))
@@ -453,21 +510,16 @@ class LedgerViewModel(private val repo: LedgerRepository) : ViewModel() {
     }
 
     suspend fun getIncomeById(id: Int) = repo.getIncomeById(id)
-
-    private fun selectMonthContaining(timestamp: Long) {
-        val month = yearMonthForMillis(timestamp)
-        _selectedYear.value = month.year
-        _selectedMonth.value = month.monthValue - 1
-    }
 }
 
 class LedgerViewModelFactory(
-    private val repo: LedgerRepository
+    private val repo: LedgerRepository,
+    private val display: SharedPreferences? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(LedgerViewModel::class.java)) {
-            return LedgerViewModel(repo) as T
+            return LedgerViewModel(repo, display) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }

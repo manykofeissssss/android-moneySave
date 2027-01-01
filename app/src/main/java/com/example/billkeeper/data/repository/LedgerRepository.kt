@@ -147,8 +147,10 @@ class LedgerRepository(private val db: AppDatabase) {
     suspend fun deleteBill(bill: BillItem) = writeEntry("删除支出") { db.billDao().delete(bill) }
     suspend fun getBillById(id: Int) = db.billDao().getById(id)
 
-    fun getBillsByMonth(startMs: Long, endMs: Long): Flow<List<BillItem>> =
-        db.billDao().getByMonth(startMs, endMs).timedQuery("月度支出")
+    fun countBills(startMs: Long, endMs: Long) = db.billDao().countByMonth(startMs, endMs)
+
+    fun billPage(startMs: Long, endMs: Long, limit: Int, offset: Int) =
+        db.billDao().monthPage(startMs, endMs, limit, offset).timedQuery("月度支出")
 
     fun getBillsByCategoryAndMonth(category: String, startMs: Long, endMs: Long): Flow<List<BillItem>> =
         db.billDao().getByCategoryAndMonth(category, startMs, endMs)
@@ -196,8 +198,10 @@ class LedgerRepository(private val db: AppDatabase) {
     suspend fun deleteIncome(income: IncomeItem) = writeEntry("删除收入") { db.incomeDao().delete(income) }
     suspend fun getIncomeById(id: Int) = db.incomeDao().getById(id)
 
-    fun getIncomesByMonth(startMs: Long, endMs: Long): Flow<List<IncomeItem>> =
-        db.incomeDao().getByMonth(startMs, endMs).timedQuery("月度收入")
+    fun countIncomes(startMs: Long, endMs: Long) = db.incomeDao().countByMonth(startMs, endMs)
+
+    fun incomePage(startMs: Long, endMs: Long, limit: Int, offset: Int) =
+        db.incomeDao().monthPage(startMs, endMs, limit, offset).timedQuery("月度收入")
 
     fun getIncomeSummaryByMonth(startMs: Long, endMs: Long): Flow<List<CategorySummary>> =
         db.incomeDao().getSourceSummaryByMonth(startMs, endMs).timedQuery("收入来源汇总")

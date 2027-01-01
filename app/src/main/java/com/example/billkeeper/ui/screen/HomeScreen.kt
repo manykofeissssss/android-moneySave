@@ -1,6 +1,10 @@
 package com.example.billkeeper.ui.screen
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
+import androidx.compose.runtime.snapshotFlow
+import com.example.billkeeper.diagnostics.measureTabChange
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -69,6 +73,19 @@ internal fun HomeScreen(
     val pagerState = rememberPagerState { tabs.size }
     val coroutineScope = rememberCoroutineScope()
     val monthly by vm.monthlyUiState.collectAsStateWithLifecycle()
+    val window = LocalActivity.current?.window
+    LaunchedEffect(window, pagerState) {
+        if (window == null) return@LaunchedEffect
+        val scrolling = snapshotFlow { pagerState.isScrollInProgress }
+        scrolling.collect { moving ->
+            if (moving) {
+                window.measureTabChange(tabs[pagerState.settledPage]) {
+                    scrolling.first { !it }
+                    tabs[pagerState.settledPage]
+                }
+            }
+        }
+    }
     var billToEdit by remember { mutableStateOf<BillItem?>(null) }
     var incomeToEdit by remember { mutableStateOf<IncomeItem?>(null) }
     var quickEntry by rememberSaveable { mutableStateOf(false) }

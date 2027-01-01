@@ -9,6 +9,21 @@ import java.time.ZoneId
 
 class LedgerViewModelTest {
     @Test
+    fun pageBoundariesClampAfterDeletionAndShowAllNeverOffsets() {
+        assertEquals(listOf(10, 20, 30, 50, SHOW_ALL), entryPageSizes)
+        for (size in entryPageSizes.filter { it > 0 }) {
+            val choice = PageChoice(size, 2)
+            assertEquals(1, choice.pageCount(0))
+            assertEquals(1, choice.pageCount(size))
+            assertEquals(2, choice.pageCount(size + 1))
+            assertEquals(size, choice.bounded(size + 1).offset)
+            assertEquals(0, choice.bounded(size).offset)
+        }
+        assertEquals(1, PageChoice(SHOW_ALL).pageCount(118))
+        assertEquals(0, PageChoice(SHOW_ALL).offset)
+    }
+
+    @Test
     fun categoryExpenses_keepsTotalsInSyncWithQueriedRecords() {
         val oldMeal = BillItem(id = 1, category = "餐饮", amountCents = 1250L, date = 100L)
         val newMeal = BillItem(id = 3, category = "餐饮", amountCents = 2300L, date = 200L)

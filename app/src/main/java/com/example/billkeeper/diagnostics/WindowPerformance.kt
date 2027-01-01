@@ -63,6 +63,39 @@ internal class PageTimer {
     }
 }
 
+// Observe only this transition. Waiting for settle includes the gesture and animation.
+internal suspend fun Window.measureTabChange(from: String, awaitTarget: suspend () -> String) {
+    val token = DebugLog.startTrace() ?: return
+    val started = System.nanoTime()
+    var frames = 0L
+    var slow = 0L
+    var longest = 0L
+    var dropped = 0
+    val listener = Window.OnFrameMetricsAvailableListener { _, metrics, lost ->
+        dropped += lost
+        val nanos = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+        if (nanos > 0) {
+            val ms = (nanos + 999_999) / 1_000_000
+            frames++
+            if (ms > Kind.FRAME.limit) slow++
+            longest = maxOf(longest, ms)
+        }
+    }
+    val attached = runCatching {
+        addOnFrameMetricsAvailableListener(listener, Handler(Looper.getMainLooper()))
+    }.isSuccess
+    val target = try {
+        awaitTarget()
+    } finally {
+        if (attached) runCatching { removeOnFrameMetricsAvailableListener(listener) }
+    }
+    if (from == target) return
+    val details = if (frames > 0) "慢帧 $slow / $frames 帧，最慢 $longest 毫秒，未采集 $dropped 帧"
+        else "未采集到帧数据"
+    DebugLog.metric(Metric(Kind.TAB, elapsedMs(started), "$from → $target",
+        "从开始滚动到页面停稳，包含手势和动画\n$details", total = frames, slow = slow), token)
+}
+
 // Only an active foreground window collects samples. Do not emit a log per frame.
 internal fun ComponentActivity.monitorPerformance() {
     lifecycleScope.launch {

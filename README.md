@@ -69,6 +69,8 @@ Android 8.0+ · Kotlin · Jetpack Compose · Room</p>
 
 ### 记一笔，看看这个月还剩多少
 
+「记录支出」和「录入收入」下方的明细支持手动翻页，默认每页 20 笔。点击页码、上一页或下一页切换，点击省略号可选择其他页。标题旁可切换每页 10、20、30、50 笔或全部显示，收入和支出共用并记住这一设置。两边分别保留页码，切换月份回到第一页。删除导致末页消失时会自动退到有效页。月度金额、分类分布和预算仍按整月统计。
+
 - **记今天的账**　点击「支出总览」底部的「快速记一笔」，选择支出或收入，填写金额和分类，备注可选。
 - **默认备注**　在「更多功能 → 偏好设置 → 默认备注」中，为支出分类和收入来源分别设置备注。「快速记一笔」「记录支出」「录入收入」会用浅色显示预设。直接保存或只点进备注框，都会记下预设。手写可替换，输入后删空会让这一笔留空。切换分类会清掉本次输入，显示新分类的预设。
 - **补记或修改**　在「记录支出」或「录入收入」中选择日期补记，也可以编辑、删除已有记录。误删后可在底部提示中撤销。
@@ -161,7 +163,7 @@ cd android-moneySave
 
 ## 源码导读
 
-界面使用 Jetpack Compose、Material 3 和 Navigation 3。以首页切换月份为例，[LedgerViewModel](app/src/main/java/com/example/billkeeper/viewmodel/LedgerViewModel.kt) 用 `flatMapLatest` 切换到新月份的 Room 查询，再用 `combine` 汇总收支明细和分类统计。界面订阅这些状态，账单变化后自动刷新。
+界面使用 Jetpack Compose、Material 3 和 Navigation 3。以首页切换月份为例，[LedgerViewModel](app/src/main/java/com/example/billkeeper/viewmodel/LedgerViewModel.kt) 用 `flatMapLatest` 切换到新月份的 Room 查询，再用 `combine` 汇总笔数和分类统计。明细通过 Room 的 `LIMIT`、`OFFSET` 查询当前页，按日期和 ID 倒序排列。界面订阅这些状态，账单变化后自动刷新。
 
 | 想了解的问题 | 实现与源码 |
 | --- | --- |
@@ -179,8 +181,8 @@ cd android-moneySave
 
 | 测试 | 覆盖内容 | 运行命令（PowerShell） |
 | --- | --- | --- |
-| [JVM 单元测试](app/src/test/java/com/example/billkeeper) | 金额精度、筛选校验、跨年趋势、本地日期与夏令时边界、周期规则、提醒补发、简报汇总与预算超支、AI 输入隐私过滤、接口地址和响应解析、版本比较、更新提示频率和安装包筛选 | `.\gradlew.bat :app:testDebugUnitTest` |
-| [Android 仪器测试](app/src/androidTest/java/com/example/billkeeper) | Room 数据库迁移、简报归档与原文保留、AI 快照与重复请求控制、Key 加密读写、跨表查询、收支统计、预算并发沿用和周期记账事务 | `.\gradlew.bat :app:connectedDebugAndroidTest` |
+| [JVM 单元测试](app/src/test/java/com/example/billkeeper) | 金额精度、分页边界与页码选择、性能指标、筛选校验、跨年趋势、本地日期与夏令时边界、周期规则、提醒补发、简报汇总与预算超支、AI 输入隐私过滤、接口地址和响应解析、版本比较、更新提示频率和安装包筛选 | `.\gradlew.bat :app:testDebugUnitTest` |
+| [Android 仪器测试](app/src/androidTest/java/com/example/billkeeper) | Room 数据库迁移、手动分页与删除后的页码修正、每页数量保存、简报归档与原文保留、AI 快照与重复请求控制、Key 加密读写、跨表查询、收支统计、预算并发沿用和周期记账事务 | `.\gradlew.bat :app:connectedDebugAndroidTest` |
 
 仪器测试需要连接模拟器或真机。macOS 和 Linux 下将命令中的 `.\gradlew.bat` 换成 `sh ./gradlew`。
 

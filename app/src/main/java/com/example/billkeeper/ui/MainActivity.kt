@@ -41,7 +41,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 class MainActivity : ComponentActivity() {
     private val appearancePreferences by lazy { AppearancePreferences(applicationContext) }
     private val vm: LedgerViewModel by viewModels {
-        LedgerViewModelFactory((application as BillKeeperApplication).repository)
+        LedgerViewModelFactory(
+            (application as BillKeeperApplication).repository,
+            getSharedPreferences("ledger_display", MODE_PRIVATE)
+        )
     }
     private val recurringVm: RecurringEntryViewModel by viewModels {
         val app = application as BillKeeperApplication

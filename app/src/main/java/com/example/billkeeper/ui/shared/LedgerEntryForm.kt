@@ -18,6 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -27,13 +32,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -89,6 +97,9 @@ import com.example.billkeeper.ui.theme.INCOME_SOURCES
 import com.example.billkeeper.ui.theme.LedgerPanel
 import com.example.billkeeper.ui.theme.ledgerCategoryColor
 import com.example.billkeeper.viewmodel.DefaultNotesViewModel
+import com.example.billkeeper.viewmodel.LedgerPage
+import com.example.billkeeper.viewmodel.SHOW_ALL
+import com.example.billkeeper.viewmodel.entryPageSizes
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -99,18 +110,38 @@ import java.util.Locale
 
 @Composable
 internal fun <T> LedgerEntryPage(
-    entries: List<T>,
+    page: LedgerPage<T>,
+    onPage: (Int) -> Unit,
+    onPageSize: (Int) -> Unit,
     entryId: (T) -> Int,
     summary: List<CategorySummary>,
     isIncome: Boolean,
     onSubmit: (String, Long, String, Long) -> Unit,
     entryRow: @Composable (entry: T, first: Boolean, last: Boolean) -> Unit
 ) {
+    val entries = page.entries
+    val choice = page.choice
+    val pageCount = choice.pageCount(page.total)
     val slices = summary.filter { it.totalCents > 0 }.map {
         PieSlice(it.category, it.totalCents, ledgerCategoryColor(it.category, isIncome))
     }
     val colors = MaterialTheme.colorScheme
+    val list = rememberLazyListState()
+    var lastMonth by rememberSaveable { mutableLongStateOf(page.monthStart) }
+    var lastChoice by rememberSaveable { mutableStateOf(choice.number to choice.size) }
+    // Wait for the new rows. A regular tab switch keeps the existing scroll position.
+    LaunchedEffect(page.monthStart, choice) {
+        val current = choice.number to choice.size
+        if (lastMonth != page.monthStart) {
+            list.scrollToItem(0)
+        } else if (lastChoice != current) {
+            list.scrollToItem(if (slices.isEmpty()) 1 else 2)
+        }
+        lastMonth = page.monthStart
+        lastChoice = current
+    }
     LazyColumn(
+        state = list,
         modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp)
     ) {
@@ -147,10 +178,12 @@ internal fun <T> LedgerEntryPage(
                     color = colors.onBackground
                 )
                 Text(
-                    "${entries.size} 笔",
+                    "共 ${page.total} 笔",
+                    modifier = Modifier.weight(1f).padding(start = 10.dp),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.onBackground.copy(alpha = 0.72f)
+                    color = colors.onSurfaceVariant
                 )
+                PageSizeMenu(choice.size, onPageSize)
             }
         }
         if (entries.isEmpty()) {
@@ -169,7 +202,103 @@ internal fun <T> LedgerEntryPage(
             itemsIndexed(entries, key = { _, entry -> entryId(entry) }) { index, entry ->
                 entryRow(entry, index == 0, index == entries.lastIndex)
             }
+            if (pageCount > 1) {
+                item(key = "pages") { EntryPageBar(choice.number, pageCount, onPage) }
+            }
         }
+    }
+}
+
+@Composable
+private fun PageSizeMenu(size: Int, onSelect: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    fun label(value: Int) = if (value == SHOW_ALL) "全部显示" else "$value 条/页"
+    Box {
+        TextButton(onClick = { expanded = true }) {
+            Text(label(size))
+            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            entryPageSizes.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(label(option)) },
+                    trailingIcon = { if (size == option) Icon(Icons.Outlined.Check, "已选中") },
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    }
+                )
+            }
+        }
+    }
+}
+
+// null opens the full page picker. Keep the first, last and current page visible.
+internal fun visiblePageNumbers(current: Int, count: Int): List<Int?> = when {
+    count <= 5 -> (1..count).toList()
+    current <= 3 -> listOf(1, 2, 3, null, count)
+    current >= count - 2 -> listOf(1, null, count - 2, count - 1, count)
+    else -> listOf(1, null, current, null, count)
+}
+
+@Composable
+private fun EntryPageBar(current: Int, count: Int, onPage: (Int) -> Unit) {
+    var picking by remember(current, count) { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.widthIn(max = 380.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onPage(current - 1) }, enabled = current > 1) {
+                Icon(Icons.Outlined.ChevronLeft, "上一页")
+            }
+            visiblePageNumbers(current, count).forEach { number ->
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    if (number == null) {
+                        Text("…", modifier = Modifier.clickable(onClickLabel = "选择页码") { picking = true }
+                            .padding(10.dp), color = colors.onSurfaceVariant)
+                    } else {
+                        val selected = number == current
+                        Surface(
+                            selected = selected, onClick = { onPage(number) }, shape = CircleShape,
+                            color = if (selected) colors.primary else Color.Transparent,
+                            contentColor = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                            modifier = Modifier.size(40.dp).semantics { contentDescription = "第 $number 页" }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("$number", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            IconButton(onClick = { onPage(current + 1) }, enabled = current < count) {
+                Icon(Icons.Outlined.ChevronRight, "下一页")
+            }
+        }
+        Text("第 $current 页，共 $count 页", style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant, modifier = Modifier.clickable { picking = true }.padding(8.dp))
+    }
+    if (picking) {
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            title = { Text("选择页码") },
+            text = {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(56.dp),
+                    state = rememberLazyGridState(initialFirstVisibleItemIndex = current - 1),
+                    modifier = Modifier.heightIn(max = 288.dp)
+                ) {
+                    items(count) { index ->
+                        TextButton(onClick = {
+                            picking = false
+                            onPage(index + 1)
+                        }) {
+                            Text("${index + 1}", color = if (index + 1 == current) colors.primary else colors.onSurface)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { picking = false }) { Text("取消") } }
+        )
     }
 }
 

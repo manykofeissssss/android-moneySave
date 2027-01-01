@@ -165,7 +165,7 @@ private fun MonthOverview(state: MonthlyUiState, funds: Long) {
                 }
                 Column(Modifier.padding(end = if (drawBook) 106.dp else 0.dp)) {
                     Text(
-                        "本月支出  ·  ${state.bills.size} 笔",
+                        "本月支出  ·  ${state.billCount} 笔",
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
                     )
                     Spacer(Modifier.height(4.dp))

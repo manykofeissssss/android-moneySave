@@ -1,6 +1,13 @@
 package com.example.billkeeper.data.local.db
 
+import android.content.Context
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
+import androidx.room.withTransaction
+import com.example.billkeeper.viewmodel.LedgerViewModel
+import com.example.billkeeper.viewmodel.SHOW_ALL
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withTimeout
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.billkeeper.data.local.entity.BillItem
@@ -44,6 +51,78 @@ class LedgerQueryTest {
 
     @After
     fun close() = database.close()
+
+    @Test
+    fun manualPagesKeepMonthlyTotalsIndependentPositionsAndSharedSize() = runBlocking {
+        val month = YearMonth.now()
+        val start = month.atDay(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val end = month.plusMonths(1).atDay(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        database.withTransaction {
+            for (id in 1..118) database.billDao().insert(BillItem(id, "餐饮", 100, start))
+            for (id in 1..21) database.incomeDao().insert(IncomeItem(id, "工资", 200, start))
+            database.billDao().insert(BillItem(119, "交通", 1, end))
+            database.incomeDao().insert(IncomeItem(22, "其他", 1, start - 1))
+        }
+
+        val prefs = ApplicationProvider.getApplicationContext<Context>()
+            .getSharedPreferences("ledger_display_test", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val vm = LedgerViewModel(repository, prefs)
+        try {
+            withTimeout(10000) {
+                val initial = vm.monthlyBills.first { it.total == 118 }
+                assertEquals(20, initial.entries.size)
+                assertEquals(6, initial.choice.pageCount(initial.total))
+                assertEquals((118 downTo 99).toList(), initial.entries.map { it.id })
+                vm.monthlyIncomes.first { it.total == 21 }
+                vm.selectBillPage(6)
+                vm.selectIncomePage(2)
+                val last = vm.monthlyBills.first { it.choice.number == 6 }
+                assertEquals((18 downTo 1).toList(), last.entries.map { it.id })
+                val tail = vm.monthlyIncomes.first { it.choice.number == 2 }.entries.single()
+                assertEquals(1, tail.id)
+                val summary = vm.monthlyUiState.first { it.billCount == 118 && it.totalIncomeCents == 4200L }
+                assertEquals(11800L, summary.totalExpenseCents)
+                assertEquals(21, summary.incomeCount)
+
+                repository.deleteIncome(tail)
+                assertEquals(1, vm.monthlyIncomes.first { it.total == 20 }.choice.number)
+                assertEquals(6, vm.monthlyBills.value.choice.number)
+                repository.insertIncome(tail)
+                assertEquals(1, vm.monthlyIncomes.first { it.total == 21 }.choice.number)
+
+                vm.setEntryPageSize(10)
+                assertEquals(1, vm.monthlyBills.first { it.entries.size == 10 }.choice.number)
+                assertEquals(10, vm.monthlyIncomes.first { it.entries.size == 10 }.choice.size)
+                val restored = LedgerViewModel(repository, prefs)
+                try {
+                    assertEquals(10, restored.monthlyBills.first { it.total == 118 }.entries.size)
+                } finally {
+                    restored.viewModelScope.cancel()
+                }
+                vm.setEntryPageSize(SHOW_ALL)
+                vm.monthlyBills.first { it.entries.size == 118 }
+                vm.monthlyIncomes.first { it.entries.size == 21 }
+                vm.setEntryPageSize(20)
+                vm.monthlyBills.first { it.entries.size == 20 }
+                vm.selectBillPage(3)
+                vm.monthlyBills.first { it.choice.number == 3 }
+                vm.addBill("餐饮", 500, "", start)
+                vm.monthlyBills.first { it.total == 119 && it.choice.number == 1 }
+                vm.selectBillPage(2)
+                vm.monthlyBills.first { it.choice.number == 2 }
+                vm.goToNextMonth()
+                val next = vm.monthlyBills.first { it.monthStart == end }
+                assertEquals(1, next.choice.number)
+                assertEquals(119, next.entries.single().id)
+                vm.goToPreviousMonth()
+                assertEquals(1, vm.monthlyBills.first { it.monthStart == start }.choice.number)
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+            prefs.edit().clear().commit()
+        }
+    }
 
     @Test
     fun searchMergesBothTablesWithoutLosingDuplicateIdsAndOrdersAcrossYears() = runBlocking {

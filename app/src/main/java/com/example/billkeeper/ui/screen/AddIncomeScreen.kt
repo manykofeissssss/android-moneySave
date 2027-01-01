@@ -18,7 +18,9 @@ fun AddIncomeTab(
     val sourceSummary by vm.monthlyIncomeSummary.collectAsStateWithLifecycle()
 
     LedgerEntryPage(
-        entries = incomes,
+        page = incomes,
+        onPage = vm::selectIncomePage,
+        onPageSize = vm::setEntryPageSize,
         entryId = IncomeItem::id,
         summary = sourceSummary,
         isIncome = true,

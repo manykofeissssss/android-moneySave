@@ -44,6 +44,18 @@ class PerformanceTest {
         assertFalse(Metric(Kind.MEMORY, 79, total = 100).abnormal)
     }
 
+    @Test fun slowTabsSurviveAnomalyFilteringWithoutDoubleCountingWindowFrames() {
+        val tab = Metric(Kind.TAB, 330, "支出总览 → 记录支出", total = 34, slow = 1)
+        assertTrue(tab.abnormal)
+        assertEquals("存在慢帧", tab.status)
+        assertFalse(tab.copy(slow = 0).abnormal)
+        val metrics = listOf(tab, Metric(Kind.FRAME, 45, total = 90, slow = 2))
+        val rows = metrics.map { LogEvent("$today 10:00:00.000", Area.PERF, Severity.INFO, it.name, metric = it) }
+        val ui = dashboard(rows, false, today).getValue(Section.UI)
+        assertEquals(90L, ui.frames)
+        assertEquals(2L, ui.slowFrames)
+    }
+
     @Test fun refusedNotificationCountsAsAttemptWithoutSkewingDelay() {
         val records = listOf(
             Metric(Kind.REMINDER, 1000),
@@ -120,6 +132,7 @@ class PerformanceTest {
             }
             val metrics = DebugLog.read().mapNotNull { it.metric }
             assertEquals(5, metrics.count { it.kind == Kind.DB })
+            assertTrue(metrics.filter { it.kind == Kind.DB }.all { it.detail.endsWith("返回 0 条") })
             assertEquals(1, metrics.count { it.kind == Kind.HOME })
             assertEquals(1, metrics.count { it.kind == Kind.FIRST_READ })
         } finally {

@@ -29,6 +29,15 @@ interface BillDao {
     @Query("SELECT * FROM bills WHERE date >= :startMs AND date < :endMs ORDER BY date DESC")
     fun getByMonth(startMs: Long, endMs: Long): Flow<List<BillItem>>
 
+    @Query("SELECT COUNT(*) FROM bills WHERE date >= :startMs AND date < :endMs")
+    fun countByMonth(startMs: Long, endMs: Long): Flow<Int>
+
+    @Query("""
+        SELECT * FROM bills WHERE date >= :startMs AND date < :endMs
+        ORDER BY date DESC, id DESC LIMIT :limit OFFSET :offset
+    """)
+    fun monthPage(startMs: Long, endMs: Long, limit: Int, offset: Int): Flow<List<BillItem>>
+
     @Query("SELECT * FROM bills WHERE category = :category AND date >= :startMs AND date < :endMs ORDER BY date DESC, id DESC")
     fun getByCategoryAndMonth(category: String, startMs: Long, endMs: Long): Flow<List<BillItem>>
 

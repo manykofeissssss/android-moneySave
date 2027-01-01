@@ -12,6 +12,19 @@ class LedgerEntryFormTest {
     private val zoneId = ZoneId.of("Asia/Shanghai")
 
     @Test
+    fun pageBarAlwaysShowsBothEndsAndCurrentPage() {
+        assertEquals(listOf(1, 2, 3, null, 6), visiblePageNumbers(1, 6))
+        assertEquals(listOf(1, null, 5, null, 10), visiblePageNumbers(5, 10))
+        for (count in 1..100) for (current in 1..count) {
+            val numbers = visiblePageNumbers(current, count).filterNotNull()
+            assertEquals(1, numbers.first())
+            assertEquals(count, numbers.last())
+            assertEquals(true, current in numbers)
+            assertEquals(numbers.distinct().sorted(), numbers)
+        }
+    }
+
+    @Test
     fun datePickerConversion_preservesLocalCalendarDate() {
         val localStart = LocalDate.of(2026, 7, 24)
             .atStartOfDay(zoneId)

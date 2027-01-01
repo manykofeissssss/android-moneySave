@@ -18,7 +18,9 @@ fun ImportBillTab(
     val categorySummary by vm.monthlyCategorySummary.collectAsStateWithLifecycle()
 
     LedgerEntryPage(
-        entries = bills,
+        page = bills,
+        onPage = vm::selectBillPage,
+        onPageSize = vm::setEntryPageSize,
         entryId = BillItem::id,
         summary = categorySummary,
         isIncome = false,
